@@ -88,7 +88,9 @@ MainActivity（官方 dex）
 改成读本仓库的最新 Release：
 
 1. 发布 tag 形如 `v3.7.5-android.2`；`build-apk.sh` 带 `RELEASE_TAG` 时会写进 APK：
-   `versionName = 3.7.5-android.2`，`versionCode = 3*10000 + 7*100 + 5 + 2 = 30707`。
+   `versionName = 3.7.5-android.2`，`versionCode = (3*10000 + 7*100 + 5)*10 + 2 = 307052`
+   （乘 10 给每个上游版本留 10 个构建位，避免 `3.7.5-android.2` 与 `3.7.6-android.1`
+   撞成同一个 versionCode）。
 2. App 启动时、回到前台时以及每 15 分钟，读
    `https://api.github.com/repos/Aouky7/agent2api-android/releases/latest`；
    把 release tag 按同样算法换算成 versionCode，与当前安装包的 versionCode

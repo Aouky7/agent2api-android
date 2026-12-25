@@ -16,7 +16,7 @@ const UPDATE_CDN = 'https://cdn.agent2api.dev'
  * 自打包版（把网关打进 APK）不从上游更新通道拿包：官方 APK 与我们的签名不同，
  * 下载了也装不上，而且官方包没有本机网关。自打包版改成读我们自己的发布库
  * （GitHub Aouky7/agent2api-android）的最新 Release：
- *   · 发布 tag 形如 v3.7.5-android.2，对应 versionCode = 3*10000+7*100+5+2；
+ *   · 发布 tag 形如 v3.7.5-android.2，对应 versionCode = (3*10000+7*100+5)*10+2；
  *   · 与当前安装包的 versionCode（App.getInfo().build）比大小决定要不要更新；
  *   · 安装包是 Release 里名为 Agent2API-LocalGateway-*-arm64.apk 的资产，
  *     sha256 取资产的 digest 字段（没有就退回去读同名 .sha256 资产）。
@@ -201,7 +201,7 @@ export function isLocalReleaseAsset(url: string): boolean {
 }
 
 /**
- * 发布 tag → versionCode：v3.7.5-android.2 → 3*10000 + 7*100 + 5 + 2 = 30707。
+ * 发布 tag → versionCode：v3.7.5-android.2 → (3*10000 + 7*100 + 5)*10 + 2 = 307052。
  * 与打包脚本 android-local/tools/build_apk.py 的算法一致。
  */
 export function releaseTagToCode(tag: string): number | null {
@@ -209,7 +209,9 @@ export function releaseTagToCode(tag: string): number | null {
   if (!m) return null
   const base = Number(m[1]) * 10000 + Number(m[2]) * 100 + Number(m[3])
   const build = m[4] ? Number(m[4]) : 0
-  return base + build
+  // base*10 + 构建号：给每个上游版本留 10 个构建位，否则 3.7.5-android.2
+  // 会和 3.7.6-android.1 撞成同一个 versionCode（30707）
+  return base * 10 + build
 }
 
 /** 当前安装包的 versionCode（@capacitor/app：Android 上 build 就是 versionCode） */

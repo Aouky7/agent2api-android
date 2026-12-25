@@ -60,21 +60,23 @@ SKIP_EXACT = {
 OLD_ID = 'com.agent2api.mobile'
 NEW_ID = 'com.agent2api.local'
 NEW_LABEL = 'Agent2API 本地网关'
-DEFAULT_VERSION_CODE = 30706  # 官方 3.7.5 是 30705；比它大，覆盖安装才是升级
+DEFAULT_VERSION_CODE = 307050  # 未指定 RELEASE_TAG 时的兜底：3.7.5 的 base*10
 
 
 def parse_release_tag(tag):
-    """v3.7.5-android.2 → (30707, '3.7.5-android.2')。
+    """v3.7.5-android.2 → (307052, '3.7.5-android.2')。
 
     版本号算法要与移动端 src/core/updater.ts 的 releaseTagToCode 保持一致：
-    major*10000 + minor*100 + patch + android 构建号。
+    (major*10000 + minor*100 + patch)*10 + android 构建号。
+    乘 10 是给每个上游版本留构建位，避免 3.7.5-android.2 与 3.7.6-android.1
+    撞成同一个 versionCode。
     """
     m = re.match(r'^v?(\d+)\.(\d+)\.(\d+)(?:-android\.(\d+))?$', tag.strip(), re.I)
     if not m:
         raise SystemExit('RELEASE_TAG 格式不正确（应形如 v3.7.5-android.2）: %r' % tag)
     base = int(m.group(1)) * 10000 + int(m.group(2)) * 100 + int(m.group(3))
     build = int(m.group(4)) if m.group(4) else 0
-    return base + build, tag.strip().lstrip('vV')
+    return base * 10 + build, tag.strip().lstrip('vV')
 
 
 def add_tree(zf, base, arc_prefix):
@@ -142,7 +144,7 @@ def main():
                     help='网关二进制，默认 <mobile>/android/app/src/main/jniLibs/arm64-v8a/libagent2api-server.so')
     ap.add_argument('--out', default=os.path.join(REPO, 'android-local', 'build', 'unsigned.apk'))
     ap.add_argument('--version-code', type=int, default=None,
-                    help='覆盖 versionCode（默认取 RELEASE_TAG 换算，否则 30706）')
+                    help='覆盖 versionCode（默认取 RELEASE_TAG 换算，否则 307050）')
     ap.add_argument('--version-name', default=None, help='覆盖 versionName（默认取 RELEASE_TAG）')
     args = ap.parse_args()
 
