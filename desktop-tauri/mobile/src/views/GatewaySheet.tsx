@@ -17,6 +17,7 @@ export function GatewaySheet({ onClose }: { onClose: () => void }) {
       <ListGroup>
         <ListItem
           icon='globe'
+          iconTone='blue'
           title='切换或添加服务器'
           subtitle={currentServer}
           chevron

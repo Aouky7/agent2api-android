@@ -147,6 +147,7 @@ export function SettingsView() {
         ) : (
           <ListItem
             icon='server'
+            iconTone='blue'
             title={server?.name || (server?.base ? baseLabel(server.base) : t('未配置服务器'))}
             subtitle={server?.base || t('点击添加网关服务器地址')}
             trailing={
@@ -178,6 +179,7 @@ export function SettingsView() {
         {localGateway && (servers.length > 1 || server?.id !== LOCAL_SERVER_ID) ? (
           <ListItem
             icon='globe'
+            iconTone='blue'
             title='网关服务器'
             subtitle={`已存 ${servers.length} 台 · 当前 ${server?.name || (server?.base ? baseLabel(server.base) : '')}`}
             chevron
@@ -191,6 +193,7 @@ export function SettingsView() {
         {hiddenTabs.length > 0 ? (
           <ListItem
             icon='spark'
+            iconTone='amber'
             title='更多功能'
             subtitle={hiddenSummary}
             chevron
@@ -199,6 +202,7 @@ export function SettingsView() {
         ) : null}
         <ListItem
           icon='sliders'
+          iconTone='violet'
           title={t('自定义底部导航栏')}
           subtitle={navSummary}
           chevron
@@ -210,6 +214,7 @@ export function SettingsView() {
       <ListGroup>
         <ListItem
           icon='moon'
+          iconTone='violet'
           title='主题、语言与数据单位'
           subtitle={appearanceSummary}
           chevron
@@ -221,6 +226,7 @@ export function SettingsView() {
       <ListGroup>
         <ListItem
           icon='sliders'
+          iconTone='blue'
           title='转发与超时'
           subtitle='自动续写、失败重试、连接超时与协议兼容'
           chevron
@@ -228,6 +234,7 @@ export function SettingsView() {
         />
         <ListItem
           icon='clock'
+          iconTone='amber'
           title={t('余额查询调度')}
           subtitle='调用后补查、空闲降频与同出口错峰'
           chevron
@@ -235,6 +242,7 @@ export function SettingsView() {
         />
         <ListItem
           icon='bell'
+          iconTone='rose'
           title='系统通知'
           subtitle='登录与签到提醒（Webhook / Telegram / Bark）'
           chevron
@@ -242,6 +250,7 @@ export function SettingsView() {
         />
         <ListItem
           icon='dollar'
+          iconTone='green'
           title='模型计价与汇率'
           subtitle='自定义单价、提供商倍率与货币切换'
           chevron
@@ -253,6 +262,7 @@ export function SettingsView() {
       <ListGroup>
         <ListItem
           icon='activity'
+          iconTone='green'
           title='请求日志'
           subtitle={
             storage?.database?.requests !== undefined
@@ -271,6 +281,7 @@ export function SettingsView() {
         />
         <ListItem
           icon='database'
+          iconTone='amber'
           title='数据库空间'
           subtitle={
             storage?.database?.bytes
@@ -298,6 +309,7 @@ export function SettingsView() {
         {session ? (
           <ListItem
             icon='shield'
+            iconTone='amber'
             title={t('新账号默认禁用')}
             subtitle={t('不自动查余额、签到或转发，配好独立代理后再手动启用')}
             trailing={
@@ -311,6 +323,7 @@ export function SettingsView() {
         ) : null}
         <ListItem
           icon='shield'
+          iconTone='violet'
           title='修改管理员密码'
           subtitle='更新当前网关管理面板的登录密码'
           chevron
@@ -318,6 +331,7 @@ export function SettingsView() {
         />
         <ListItem
           icon='link'
+          iconTone='blue'
           title='第三方登录 (OAuth)'
           subtitle='Google / GitHub / OIDC 白名单与账号绑定'
           chevron
@@ -325,6 +339,7 @@ export function SettingsView() {
         />
         <ListItem
           icon='logout'
+          iconTone='rose'
           title={<span style={{ color: 'var(--fc-danger)' }}>退出当前网关登录</span>}
           subtitle='清除本地保存的会话令牌与 API Key'
           onClick={() => void handleLogout()}
@@ -335,6 +350,7 @@ export function SettingsView() {
       <ListGroup>
         <ListItem
           icon='bolt'
+          iconTone='blue'
           title='应用更新'
           subtitle={
             updateAvailable

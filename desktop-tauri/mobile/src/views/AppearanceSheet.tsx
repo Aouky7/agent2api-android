@@ -50,7 +50,7 @@ export function AppearanceSheet({ onClose }: { onClose: () => void }) {
     <BottomSheet open title={t('外观与偏好')} onClose={onClose}>
       <CommonCard>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span className='fc-list-icon-well'>
+          <span className='fc-list-icon-well tone-violet'>
             <GlyphIcon name='moon' size={18} />
           </span>
           <span style={{ fontSize: 14.5, fontWeight: 600 }}>{t('界面主题')}</span>
@@ -66,6 +66,7 @@ export function AppearanceSheet({ onClose }: { onClose: () => void }) {
       <ListGroup>
         <ListItem
           icon='globe'
+          iconTone='blue'
           title={t('界面语言')}
           trailing={
             <PickerTrigger
@@ -78,6 +79,7 @@ export function AppearanceSheet({ onClose }: { onClose: () => void }) {
         />
         <ListItem
           icon='database'
+          iconTone='amber'
           title={t('数据单位')}
           subtitle={unitsSubtitle}
           trailing={

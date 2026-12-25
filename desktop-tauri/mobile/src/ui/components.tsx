@@ -96,6 +96,9 @@ export type TabMeta = {
   required?: boolean
 }
 
+/** 图标底座的语义色调：默认中性，着色时使用低饱和的身份色。 */
+export type IconTone = 'blue' | 'green' | 'amber' | 'violet' | 'rose'
+
 export const TAB_CATALOG: ReadonlyArray<TabMeta> = [
   { id: 'dashboard', label: '总览', subtitle: '运行状态、今日用量与排行', icon: 'dashboard', required: true },
   { id: 'checkin', label: '签到', subtitle: '每日签到、福利与定时计划', icon: 'calendar' },
@@ -272,6 +275,7 @@ export function ListGroup({ children }: { children: ReactNode }) {
 
 export function ListItem({
   icon,
+  iconTone,
   leading,
   title,
   subtitle,
@@ -280,6 +284,7 @@ export function ListItem({
   onClick,
 }: {
   icon?: IconName
+  iconTone?: IconTone
   leading?: ReactNode
   title: ReactNode
   subtitle?: ReactNode
@@ -297,7 +302,7 @@ export function ListItem({
       {leading ? (
         leading
       ) : icon ? (
-        <span className='fc-list-icon-well'>
+        <span className={`fc-list-icon-well ${iconTone ? `tone-${iconTone}` : ''}`}>
           <GlyphIcon name={icon} size={18} />
         </span>
       ) : null}
@@ -583,7 +588,9 @@ export function ToastHost() {
     <div className='fc-toast-host'>
       {toasts.map(item => (
         <div key={item.id} className={`fc-toast tone-${item.tone}`}>
-          {item.text}
+          {item.tone === 'success' ? <GlyphIcon name='check' size={14} /> : null}
+          {item.tone === 'danger' ? <GlyphIcon name='alert' size={14} /> : null}
+          <span>{item.text}</span>
         </div>
       ))}
     </div>

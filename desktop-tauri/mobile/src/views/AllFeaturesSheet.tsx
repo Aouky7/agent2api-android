@@ -1,7 +1,18 @@
 import { t } from '../core/i18n'
-import { store, useStore } from '../core/store'
-import { BottomSheet, TAB_CATALOG } from '../ui/components'
+import { store, useStore, type TabId } from '../core/store'
+import { BottomSheet, TAB_CATALOG, type IconTone } from '../ui/components'
 import { GlyphIcon } from '../ui/icons'
+
+const TAB_TONES: Partial<Record<TabId, IconTone>> = {
+  dashboard: 'blue',
+  checkin: 'amber',
+  scheduled: 'amber',
+  accounts: 'blue',
+  chat: 'blue',
+  models: 'violet',
+  routing: 'green',
+  keys: 'rose',
+}
 
 /** 「更多功能」：把没有固定到底部导航的页面收进一个两列网格，避免设置页顶部堆满入口。 */
 export function AllFeaturesSheet({ onClose }: { onClose: () => void }) {
@@ -19,7 +30,9 @@ export function AllFeaturesSheet({ onClose }: { onClose: () => void }) {
               className='fc-feature-tile'
               onClick={() => store.setTab(item.id)}
             >
-              <span className='fc-list-icon-well'>
+              <span
+                className={`fc-list-icon-well ${TAB_TONES[item.id] ? `tone-${TAB_TONES[item.id]}` : ''}`}
+              >
                 <GlyphIcon name={item.icon} size={18} />
               </span>
               <span className='fc-feature-title'>{t(item.label)}</span>

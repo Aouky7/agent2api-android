@@ -90,6 +90,7 @@ export function LocalGatewaySection({ showHeader = true }: { showHeader?: boolea
       <ListGroup>
         <ListItem
           icon='server'
+          iconTone='blue'
           title='本机网关服务'
           subtitle={
             status?.lastError

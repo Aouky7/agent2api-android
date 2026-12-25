@@ -58,6 +58,7 @@ export function LocalGatewayRows({
     <>
       <ListItem
         icon='server'
+        iconTone='blue'
         title='本机网关'
         subtitle={subtitle}
         trailing={<TonalChip tone={phase.tone}>{phase.label}</TonalChip>}
@@ -66,6 +67,7 @@ export function LocalGatewayRows({
       />
       <ListItem
         icon='shield'
+        iconTone='green'
         title='后台运行'
         subtitle={keepAliveSummary(keepAlive)}
         chevron
