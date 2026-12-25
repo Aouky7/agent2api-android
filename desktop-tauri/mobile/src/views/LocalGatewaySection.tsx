@@ -10,16 +10,14 @@ import {
   stopGateway,
   type GatewayStatus,
 } from '../core/local-gateway'
-import { keepAliveStatus, keepAliveSummary, type KeepAliveStatus } from '../core/keepalive'
 import { CommonSwitch, ListGroup, ListItem, SectionHeader, TonalChip } from '../ui/components'
 
 /**
  * 设置页里的「本机网关」区块：只在把服务端打进 APK 的完整版里出现。
  * 这里能看到网关状态、启停、局域网访问开关与最近日志。
  */
-export function LocalGatewaySection() {
+export function LocalGatewaySection({ showHeader = true }: { showHeader?: boolean } = {}) {
   const [status, setStatus] = useState<GatewayStatus | null>(null)
-  const [keepAlive, setKeepAlive] = useState<KeepAliveStatus | null>(null)
   const [busy, setBusy] = useState(false)
   const [showLogs, setShowLogs] = useState(false)
   const [portText, setPortText] = useState('')
@@ -29,10 +27,8 @@ export function LocalGatewaySection() {
     if (!available) return
     let cancelled = false
     const tick = async () => {
-      const [next, keepAliveNext] = await Promise.all([gatewayStatus(), keepAliveStatus()])
-      if (cancelled) return
-      if (keepAliveNext) setKeepAlive(keepAliveNext)
-      if (!next) return
+      const next = await gatewayStatus()
+      if (cancelled || !next) return
       setStatus(next)
       setPortText(prev => (prev === '' ? String(next.port) : prev))
       if (next.port && next.port !== Number(localStorage.getItem('agent2api.localPort') || 0)) {
@@ -90,15 +86,8 @@ export function LocalGatewaySection() {
 
   return (
     <>
-      <SectionHeader title='本机网关' />
+      {showHeader ? <SectionHeader title='本机网关' /> : null}
       <ListGroup>
-        <ListItem
-          icon='shield'
-          title='后台运行'
-          subtitle={keepAliveSummary(keepAlive)}
-          chevron
-          onClick={() => store.openSheet({ kind: 'background-run' })}
-        />
         <ListItem
           icon='server'
           title='本机网关服务'

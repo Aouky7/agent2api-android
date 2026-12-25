@@ -16,6 +16,10 @@ import { KeysView } from './views/KeysView'
 import { ModelsView } from './views/ModelsView'
 import { NavCustomizerSheet } from './views/NavCustomizerSheet'
 import { BackgroundRunSheet } from './views/BackgroundRunSheet'
+import { AppearanceSheet } from './views/AppearanceSheet'
+import { AllFeaturesSheet } from './views/AllFeaturesSheet'
+import { AppUpdateSheet } from './views/AppUpdateSheet'
+import { GatewaySheet } from './views/GatewaySheet'
 import { RoutingView } from './views/RoutingView'
 import { ScheduledView } from './views/ScheduledView'
 import {
@@ -78,6 +82,14 @@ function ActiveSheetHost() {
       )
     case 'background-run':
       return <BackgroundRunSheet onClose={close} />
+    case 'gateway':
+      return <GatewaySheet onClose={close} />
+    case 'appearance':
+      return <AppearanceSheet onClose={close} />
+    case 'all-features':
+      return <AllFeaturesSheet onClose={close} />
+    case 'app-update':
+      return <AppUpdateSheet onClose={close} />
     default:
       return null
   }

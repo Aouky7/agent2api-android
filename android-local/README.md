@@ -64,6 +64,11 @@ MainActivity（官方 dex）
 - `desktop-tauri/mobile/src/core/keepalive.ts`
 - `desktop-tauri/mobile/src/views/LocalGatewaySection.tsx`
 - `desktop-tauri/mobile/src/views/BackgroundRunSheet.tsx`（「后台运行」页）
+- `desktop-tauri/mobile/src/views/AllFeaturesSheet.tsx`（更多功能网格）
+- `desktop-tauri/mobile/src/views/AppearanceSheet.tsx`（主题 / 语言 / 数据单位）
+- `desktop-tauri/mobile/src/views/AppUpdateSheet.tsx`（应用更新详情）
+- `desktop-tauri/mobile/src/views/GatewaySheet.tsx`（本机网关详情与服务器入口）
+- `desktop-tauri/mobile/src/views/LocalGatewayRows.tsx`（设置页本机网关 / 后台运行摘要行）
 - `desktop-tauri/mobile/src/ui/UpdateBanner.tsx`
 - `android-local/`（本目录：离线打包工具）
 
@@ -77,7 +82,10 @@ MainActivity（官方 dex）
   按 versionCode 判断新旧；下载走 `LocalApkUpdater`）
 - `desktop-tauri/mobile/src/views/SettingsView.tsx`（挂载「本机网关」区块）
 - `desktop-tauri/mobile/src/core/store.ts`、`desktop-tauri/mobile/src/App.tsx`
-  （「后台运行」页的 sheet 注册）
+  （后台运行 / 本机网关 / 外观 / 更多功能 / 应用更新几个 sheet 的注册）
+- `desktop-tauri/mobile/src/ui/flclash.css`、`desktop-tauri/mobile/src/ui/flclash-controls.css`
+  （Quiet Precision 设计令牌与全局组件样式）
+- `desktop-tauri/mobile/src/views/SettingsView.tsx`（设置页信息架构重组）
 - `android-local/build-apk.sh`、`android-local/tools/build_apk.py`、
   `android-local/tools/patch_manifest.py`（新类 / 新插件 / 新权限 / 新接收器）
 - `desktop-tauri/src-tauri/server/src/server/core/...`（9 处 `use super::super` 改为
@@ -130,6 +138,35 @@ App 巡检到该 Release（tag 换算的 versionCode 大于当前安装包）后
 注意：第一次装「带自更新通道」的版本仍需手动安装一次；之后才走自动提示。
 
 ---
+
+## 界面与设置页（Quiet Precision）
+
+整体视觉方向是「安静、精确」：参考 Linear / Raycast 一类工具产品的克制感，
+而不是照搬 iOS 的玻璃拟态（在 Android WebView 里既难做好，也容易显得像山寨）。
+
+- **表面**：深色页底 `#0b0c0f` / 卡片 `#15171b` / 嵌套块 `#1d2026` / 内嵌 `#282c34`；
+  浅色页底 `#f4f5f7` / 卡片纯白。层级靠明度和 1px 发丝描边拉开，不再靠大阴影。
+- **强调色**：只保留一个品牌蓝（浅色 `#2563eb` / 深色 `#6aa6ff`），用于选中态、
+  主按钮、开关和少数语义点；成功 / 警告 / 危险色只做状态提示。
+- **几何**：卡片 16px、弹层 24px、图标底座 10px、底部导航全圆角；
+  标题 26px / 700 负字距，区块标题 12px / 600，行标题 14.5px / 600，说明 12.5px / 400。
+- **密度**：列表行 54px 高、说明最多两行；按钮、开关、芯片统一缩小一档。
+- **动效**：保留 140–280ms 的 ease-out / 轻弹簧，只用于底部导航指示条、开关、
+  分段控件和 Sheet 入场，不加装饰性动画。
+- **令牌位置**：`desktop-tauri/mobile/src/ui/flclash.css` 的 `:root` 与
+  `[data-theme="dark"]`；通用组件样式在 `flclash-controls.css`。
+
+设置页只做「导航 + 摘要」，控制项进对应 Sheet：
+
+| 区块 | 内容 |
+| --- | --- |
+| 网关 | 本机网关（状态 / 端口 / 局域网摘要 → 本机网关详情 Sheet）、后台运行（→ 后台运行 Sheet）；本机网关版只有本地服务器时不再显示重复的「网关连接」行 |
+| 功能与导航 | 更多功能（未固定到底部导航的页面，收进两列网格 Sheet）、自定义底部导航栏 |
+| 外观与偏好 | 主题、语言、数据单位、浏览器打开方式 → 外观与偏好 Sheet |
+| 运行与通知 | 转发与超时、余额查询调度、系统通知、模型计价与汇率 |
+| 日志与数据 | 请求日志、运行日志、数据库空间（压缩整理） |
+| 账号与安全 | 新账号默认禁用、管理员密码、第三方登录、退出登录 |
+| 应用 | 应用更新（版本 / 可更新提示 → 应用更新 Sheet） |
 
 ## 后台运行与保活
 
