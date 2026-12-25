@@ -1,23 +1,45 @@
 import { useEffect, useState } from 'react'
 import { probe } from '../core/client'
+import { formatBytes } from '../core/format'
 import { nativePlatform, openExternalUrl, serverIdentity } from '../core/servers'
 import { store, useStore } from '../core/store'
 import {
   APP_VERSION,
+  PUBLIC_UPDATE_MIRRORS,
   cancelApkDownload,
   canSelfUpdate,
   checkMobileUpdate,
   downloadApk,
+  getUpdateChannelConfig,
   hasDownloadedApk,
   installDownloadedApk,
+  normalizeMirrorPrefix,
   resolveUpdatePageUrl,
+  saveUpdateChannelConfig,
   type DownloadProgress,
   type MobileUpdateInfo,
+  type UpdateChannel,
+  type UpdateChannelConfig,
 } from '../core/updater'
-import { BottomSheet, CommonCard, TonalChip } from '../ui/components'
+import {
+  BottomSheet,
+  CommonCard,
+  ListGroup,
+  ListItem,
+  SectionHeader,
+  TonalChip,
+} from '../ui/components'
 import { GlyphIcon } from '../ui/icons'
+import { PickerSheet, PickerTrigger, type PickerOption } from '../ui/pickers'
 
 type UpdatePhase = 'idle' | 'checking' | 'latest' | 'available' | 'downloading' | 'downloaded'
+
+function formatEta(seconds: number | null): string {
+  if (!seconds || !Number.isFinite(seconds) || seconds <= 0) return ''
+  if (seconds < 60) return `${Math.max(1, Math.round(seconds))} 秒`
+  const total = Math.round(seconds)
+  return `${Math.floor(total / 60)} 分 ${total % 60} 秒`
+}
 
 /** 「设置 → 应用更新」：版本信息、检查更新、下载与覆盖安装。 */
 export function AppUpdateSheet({ onClose }: { onClose: () => void }) {
@@ -30,6 +52,13 @@ export function AppUpdateSheet({ onClose }: { onClose: () => void }) {
   const [dlProgress, setDlProgress] = useState<DownloadProgress | null>(null)
   const [updateErr, setUpdateErr] = useState('')
   const [gatewayVer, setGatewayVer] = useState('')
+  const [channelCfg, setChannelCfg] = useState<UpdateChannelConfig>(() => getUpdateChannelConfig())
+  const [channelPickerOpen, setChannelPickerOpen] = useState(false)
+  const [mirrorDraft, setMirrorDraft] = useState(channelCfg.mirror)
+  const [mirrorErr, setMirrorErr] = useState('')
+  const [dlSpeed, setDlSpeed] = useState<{ bps: number; eta: number | null } | null>(null)
+  const [dlAttempt, setDlAttempt] = useState('')
+  const [dlResumedFrom, setDlResumedFrom] = useState(0)
 
   useEffect(() => {
     void hasDownloadedApk().then(res => {
@@ -121,12 +150,44 @@ export function AppUpdateSheet({ onClose }: { onClose: () => void }) {
     }
     setUpdatePhase('downloading')
     setUpdateErr('')
-    setDlProgress({ received: 0, total: updateInfo.asset?.size || 0, percent: -1 })
+    setDlProgress({ received: 0, total: updateInfo.asset?.size || 0, percent: 0 })
+    setDlSpeed(null)
+    setDlAttempt('')
+    setDlResumedFrom(0)
+    let sample = { at: 0, received: 0 }
     try {
-      await downloadApk(url, p => setDlProgress(p), {
-        sha256: updateInfo?.asset?.sha256,
-        size: updateInfo?.asset?.size,
-      })
+      await downloadApk(
+        url,
+        p => {
+          setDlProgress(p)
+          if (typeof p.resumedFrom === 'number' && p.resumedFrom > 0) setDlResumedFrom(p.resumedFrom)
+          const now = Date.now()
+          if (sample.at === 0) {
+            sample = { at: now, received: p.received }
+            return
+          }
+          const elapsed = (now - sample.at) / 1000
+          if (elapsed >= 0.4) {
+            const bps = (p.received - sample.received) / elapsed
+            if (Number.isFinite(bps) && bps > 0) {
+              setDlSpeed({ bps, eta: p.total > p.received ? (p.total - p.received) / bps : 0 })
+            }
+            sample = { at: now, received: p.received }
+          }
+        },
+        { sha256: updateInfo?.asset?.sha256, size: updateInfo.asset?.size },
+        {
+          config: channelCfg,
+          onAttempt: info => {
+            // 换线路后速度/续传提示重新开始计
+            setDlAttempt(info.label)
+            setDlSpeed(null)
+            setDlResumedFrom(0)
+            // 等这次尝试的第一条进度事件到来再开始采样（续传时首条可能直接从 offset 开始）
+            sample = { at: 0, received: 0 }
+          },
+        },
+      )
       setUpdatePhase('downloaded')
       store.toast('新版本安装包下载完成', 'success')
     } catch (err) {
@@ -134,6 +195,9 @@ export function AppUpdateSheet({ onClose }: { onClose: () => void }) {
       setUpdatePhase('available')
     } finally {
       setDlProgress(null)
+      setDlSpeed(null)
+      setDlAttempt('')
+      setDlResumedFrom(0)
     }
   }
 
@@ -153,6 +217,62 @@ export function AppUpdateSheet({ onClose }: { onClose: () => void }) {
         setUpdatePhase(updateInfo?.hasUpdate === true ? 'available' : 'idle')
       }
     }
+  }
+
+  const publicMirrorText = PUBLIC_UPDATE_MIRRORS.map(item => item.label).join(' → ')
+  const channelOptions: PickerOption<UpdateChannel>[] = [
+    { value: 'direct', label: '直连 GitHub', subtitle: '默认 · 手机直接访问 GitHub，不经过第三方' },
+    {
+      value: 'mirror',
+      label: '公共镜像',
+      subtitle: `依次尝试 ${publicMirrorText}，失败回退直连`,
+    },
+    { value: 'custom', label: '自定义镜像', subtitle: '使用自己的 GitHub 反代前缀（仅 HTTPS）' },
+  ]
+  const channelLabel = channelOptions.find(o => o.value === channelCfg.channel)?.label || '直连 GitHub'
+  const customMirrorPrefix =
+    channelCfg.channel === 'custom' ? normalizeMirrorPrefix(channelCfg.mirror) : null
+  let customMirrorHost = ''
+  if (customMirrorPrefix) {
+    try {
+      customMirrorHost = new URL(customMirrorPrefix).host
+    } catch {
+      customMirrorHost = customMirrorPrefix
+    }
+  }
+  const channelSummary =
+    channelCfg.channel === 'direct'
+      ? '直连 GitHub 下载安装包（默认）'
+      : channelCfg.channel === 'mirror'
+        ? `公共镜像：${publicMirrorText}；失败回退直连`
+        : customMirrorPrefix
+          ? `自定义：${customMirrorHost}；失败回退直连`
+          : '尚未保存有效的镜像地址——下载会回退直连'
+
+  const selectChannel = (next: UpdateChannel) => {
+    setChannelPickerOpen(false)
+    if (next === channelCfg.channel) return
+    const nextConfig: UpdateChannelConfig = { channel: next, mirror: channelCfg.mirror }
+    saveUpdateChannelConfig(nextConfig)
+    setChannelCfg(nextConfig)
+    if (next === 'custom') {
+      setMirrorDraft(nextConfig.mirror)
+      setMirrorErr('')
+    }
+  }
+
+  const saveCustomMirror = () => {
+    const normalized = normalizeMirrorPrefix(mirrorDraft)
+    if (!normalized) {
+      setMirrorErr('请输入以 https:// 开头的镜像前缀，不能带账号、查询参数或 #')
+      return
+    }
+    const nextConfig: UpdateChannelConfig = { channel: 'custom', mirror: normalized }
+    saveUpdateChannelConfig(nextConfig)
+    setChannelCfg(nextConfig)
+    setMirrorDraft(normalized)
+    setMirrorErr('')
+    store.toast('下载镜像已保存', 'success')
   }
 
   const chip =
@@ -230,7 +350,8 @@ export function AppUpdateSheet({ onClose }: { onClose: () => void }) {
   })()
 
   return (
-    <BottomSheet open title='应用更新' onClose={onClose}>
+    <>
+      <BottomSheet open title='应用更新' onClose={onClose}>
       <CommonCard>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <span className='fc-icon-badge'>
@@ -270,9 +391,19 @@ export function AppUpdateSheet({ onClose }: { onClose: () => void }) {
             </div>
             <div style={{ fontSize: 12, color: 'var(--fc-text-secondary)' }}>
               {dlProgress && dlProgress.percent >= 0
-                ? `正在下载安装包 (${dlProgress.percent}%)…`
+                ? `正在下载 ${dlProgress.percent}% · ${formatBytes(dlProgress.received)} / ${formatBytes(dlProgress.total)}`
                 : '正在下载安装包…'}
             </div>
+            {dlSpeed ? (
+              <div style={{ fontSize: 12, color: 'var(--fc-text-secondary)' }}>
+                {`${formatBytes(dlSpeed.bps)}/s${dlSpeed.eta ? ` · 剩余约 ${formatEta(dlSpeed.eta)}` : ''}`}
+              </div>
+            ) : null}
+            {dlAttempt || dlResumedFrom > 0 ? (
+              <div style={{ fontSize: 11.5, color: 'var(--fc-text-tertiary)' }}>
+                {`线路：${dlAttempt || '—'}${dlResumedFrom > 0 ? ` · 已续传 ${formatBytes(dlResumedFrom)}` : ''}`}
+              </div>
+            ) : null}
           </div>
         ) : null}
 
@@ -306,6 +437,79 @@ export function AppUpdateSheet({ onClose }: { onClose: () => void }) {
         ) : null}
       </CommonCard>
 
+      <SectionHeader title='下载设置' />
+      <ListGroup>
+        <ListItem
+          icon='arrow-down'
+          iconTone='blue'
+          title='下载通道'
+          subtitle={channelSummary}
+          trailing={
+            <PickerTrigger
+              inList
+              valueLabel={channelLabel}
+              disabled={updatePhase === 'downloading'}
+              onClick={() => setChannelPickerOpen(true)}
+            />
+          }
+        />
+        {channelCfg.channel === 'custom' ? (
+          <div
+            style={{
+              padding: '10px 14px 14px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+            }}
+          >
+            <input
+              type='text'
+              className='fc-input fc-mono'
+              value={mirrorDraft}
+              onChange={e => {
+                setMirrorDraft(e.target.value)
+                setMirrorErr('')
+              }}
+              placeholder='https://mirror.example/'
+              disabled={updatePhase === 'downloading'}
+              spellCheck={false}
+              autoCapitalize='off'
+              autoCorrect='off'
+            />
+            {mirrorErr ? (
+              <div style={{ fontSize: 12, color: 'var(--fc-danger)' }}>{mirrorErr}</div>
+            ) : null}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <button
+                type='button'
+                className='fc-btn is-tonal is-sm is-pill'
+                disabled={
+                  updatePhase === 'downloading' || mirrorDraft.trim() === channelCfg.mirror
+                }
+                onClick={saveCustomMirror}
+              >
+                保存镜像
+              </button>
+              <span style={{ fontSize: 11.5, color: 'var(--fc-text-tertiary)' }}>
+                仅 HTTPS 前缀
+              </span>
+            </div>
+          </div>
+        ) : null}
+      </ListGroup>
+
+      <div
+        style={{
+          padding: '0 4px',
+          fontSize: 12.5,
+          lineHeight: 1.6,
+          color: 'var(--fc-text-tertiary)',
+        }}
+      >
+        镜像只用于下载安装包，检查版本仍直连 GitHub；下载完成会校验 SHA-256，镜像无法替换安装包。
+        自定义镜像按「前缀 + 原始 GitHub 链接」拼接，例如 https://镜像/https://github.com/...。
+        公共镜像由第三方维护，时好时坏，失败会自动换下一条并回退直连。
+      </div>
       <div
         style={{
           padding: '0 4px',
@@ -317,6 +521,16 @@ export function AppUpdateSheet({ onClose }: { onClose: () => void }) {
         本地网关版读取本仓库 GitHub Release 检查更新；安装包在 App 内下载并交给系统覆盖安装，数据保留。
         首次安装此版本需手动装一次，之后即可在 App 内更新。
       </div>
-    </BottomSheet>
+      </BottomSheet>
+
+      <PickerSheet
+        open={channelPickerOpen}
+        title='下载通道'
+        options={channelOptions}
+        value={channelCfg.channel}
+        onSelect={next => selectChannel(next)}
+        onClose={() => setChannelPickerOpen(false)}
+      />
+    </>
   )
 }

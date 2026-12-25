@@ -114,12 +114,37 @@ MainActivity（官方 dex）
 2. App 启动时、回到前台时以及每 15 分钟，读
    `https://api.github.com/repos/Aouky7/agent2api-android/releases/latest`；
    把 release tag 按同样算法换算成 versionCode，与当前安装包的 versionCode
-   （`App.getInfo().build`）比较 → `hasUpdate`。结果缓存 30 分钟。
+   （`App.getInfo().build`）比较 → `hasUpdate`。结果缓存 30 分钟；请求带 10 秒超时。
 3. 有新版本：顶部显示「发现新版本 vX → 去更新」横幅、设置页「应用更新」出现
    「立即更新」，并发一条系统通知（同一版本只通知一次）。
 4. 「立即更新」→ `LocalApkUpdater` 插件从 Release 资产下载
    `Agent2API-LocalGateway-*-arm64.apk`（sha256 用资产自带的 digest 校验），
    再交给系统安装器覆盖安装（同包名同签名，数据不变）。
+
+### 下载通道与镜像（v3.7.5-android.6 起）
+
+「设置 → 应用 → 应用更新 → 下载设置 → 下载通道」可选三种，仅影响**安装包下载**：
+
+| 通道 | 行为 |
+| --- | --- |
+| 直连 GitHub（默认） | 手机直接访问 GitHub Release 资产；不经过第三方 |
+| 公共镜像 | 依次尝试 `https://gh-proxy.com/`、`https://gh-proxy.org/`，失败回退直连 |
+| 自定义镜像 | 仅接受 HTTPS 前缀，按「前缀 + 原始 GitHub 链接」拼接，如 `https://mirror.example/https://github.com/...` |
+
+- **镜像怎么工作**：JS 侧（`src/core/updater.ts` 的 `localDownloadAttempts`）把原始
+  Release 资产地址拼在镜像前缀后面，得到候选下载地址；`LocalApkUpdaterPlugin` 校验
+  `url` 必须等于 `源地址` 或 `<https 前缀><源地址>`，`LocalReleaseConnection` 在镜像
+  模式下允许任意 HTTPS 重定向与 `Range` 请求。
+- **安全边界**：检查版本仍直连 `api.github.com`（镜像只加速下载）；下载完成后对完整
+  文件做 SHA-256 校验，与 Release digest 比较，镜像无法替换安装包。
+- **断点续传**：未完成文件按 sha256 前缀命名 `.part`；重试时带 `Range: bytes=N-` 继续，
+  服务器不支持 Range（返回 200）则自动从 0 重下；中断会保留 `.part`，校验失败会删除。
+- **失败回退**：任一线路失败会自动尝试下一条（`直连 / 公共镜像 → … → 直连`）；
+  进度显示百分比、速度、剩余时间与当前线路、续传位置；用户手动取消不会继续换线路。
+- 公共镜像由第三方维护、可用性变化很快，所以默认直连；列表写在
+  `updater.ts` 的 `PUBLIC_UPDATE_MIRRORS`，可随版本更新。
+- 公开镜像的可用性参考（2026-12）：
+  <https://zachthinking.github.io/posts/github-proxy-mirror/>。
 
 发布新版本（维护者步骤）：
 

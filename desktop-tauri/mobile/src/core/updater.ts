@@ -29,6 +29,104 @@ const LOCAL_ASSET_PATTERN = /^Agent2API-LocalGateway-.*-arm64\.apk$/i
 const LOCAL_UPDATE_CACHE_KEY = 'agent2api.localUpdate'
 const LOCAL_UPDATE_TTL_MS = 30 * 60 * 1000
 const LOCAL_UPDATE_NOTIFIED_KEY = 'agent2api.localUpdateNotified'
+const LOCAL_UPDATE_CHANNEL_KEY = 'agent2api.updateChannel'
+const LOCAL_UPDATE_MIRROR_KEY = 'agent2api.updateMirror'
+const LOCAL_RELEASE_TIMEOUT_MS = 10_000
+
+export type UpdateChannel = 'direct' | 'mirror' | 'custom'
+export type UpdateChannelConfig = { channel: UpdateChannel; mirror: string }
+
+/**
+ * 公共 GitHub 反代（2026-12 社区实测仍有可用节点）。它们时好时坏，且只影响安装包
+ * 下载：失败会自动换下一条并回退直连，最终仍按 Release 的 SHA-256 校验整包。
+ */
+export const PUBLIC_UPDATE_MIRRORS: ReadonlyArray<{ prefix: string; label: string }> = [
+  { prefix: 'https://gh-proxy.com/', label: 'gh-proxy.com' },
+  { prefix: 'https://gh-proxy.org/', label: 'gh-proxy.org' },
+]
+
+/** 规范化镜像前缀：仅 https、不能带账号 / 查询串 / #，补齐结尾的 /。无效返回 null。 */
+export function normalizeMirrorPrefix(raw: string): string | null {
+  const text = raw.trim()
+  if (!text) return null
+  try {
+    const url = new URL(text)
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return null
+    const path = url.pathname.replace(/\/+$/, '') + '/'
+    return `${url.origin}${path}`
+  } catch {
+    return null
+  }
+}
+
+export function getUpdateChannelConfig(): UpdateChannelConfig {
+  try {
+    const channel = localStorage.getItem(LOCAL_UPDATE_CHANNEL_KEY)
+    const mirror = localStorage.getItem(LOCAL_UPDATE_MIRROR_KEY) || ''
+    if (channel === 'mirror' || channel === 'custom') return { channel, mirror }
+  } catch {
+    /* ignore */
+  }
+  return { channel: 'direct', mirror: '' }
+}
+
+export function saveUpdateChannelConfig(config: UpdateChannelConfig): void {
+  try {
+    localStorage.setItem(LOCAL_UPDATE_CHANNEL_KEY, config.channel)
+    localStorage.setItem(LOCAL_UPDATE_MIRROR_KEY, config.mirror)
+  } catch {
+    /* ignore */
+  }
+}
+
+type LocalDownloadAttempt = { url: string; sourceUrl: string; label: string }
+
+/** 直连 / 镜像（公共或自定义）+ 直连兜底的候选顺序。 */
+function localDownloadAttempts(sourceUrl: string, config: UpdateChannelConfig): LocalDownloadAttempt[] {
+  const direct: LocalDownloadAttempt = { url: sourceUrl, sourceUrl, label: '直连 GitHub' }
+  if (config.channel === 'direct') return [direct]
+  let mirrors: ReadonlyArray<{ prefix: string; label: string }> = []
+  if (config.channel === 'mirror') {
+    mirrors = PUBLIC_UPDATE_MIRRORS
+  } else {
+    const prefix = normalizeMirrorPrefix(config.mirror)
+    if (prefix) {
+      let label = prefix
+      try {
+        label = new URL(prefix).host
+      } catch {
+        /* ignore */
+      }
+      mirrors = [{ prefix, label }]
+    }
+  }
+  return [...mirrors.map(m => ({ url: m.prefix + sourceUrl, sourceUrl, label: m.label })), direct]
+}
+
+async function fetchWithTimeout(
+  input: string,
+  init: RequestInit,
+  signal?: AbortSignal,
+): Promise<Response> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), LOCAL_RELEASE_TIMEOUT_MS)
+  const onAbort = () => controller.abort()
+  if (signal) {
+    if (signal.aborted) controller.abort()
+    else signal.addEventListener('abort', onAbort, { once: true })
+  }
+  try {
+    return await fetch(input, { ...init, signal: controller.signal })
+  } catch (error) {
+    if (controller.signal.aborted && !(signal?.aborted)) {
+      throw new Error('连接 GitHub 超时（10 秒），请检查网络或切换下载通道后重试')
+    }
+    throw error
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', onAbort)
+  }
+}
 
 function isAllowedWebsiteDownload(value: string): boolean {
   try {
@@ -226,10 +324,11 @@ async function currentVersionCode(): Promise<number> {
 }
 
 async function fetchLocalRelease(signal?: AbortSignal): Promise<LocalRelease | null> {
-  const res = await fetch(LOCAL_RELEASES_LATEST, {
+  const res = await fetchWithTimeout(
+    LOCAL_RELEASES_LATEST,
+    { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' },
     signal,
-    headers: { Accept: 'application/vnd.github+json' },
-  })
+  )
   if (res.status === 404) return null
   if (!res.ok) throw new Error(`检查更新失败（GitHub HTTP ${res.status}）`)
   return (await res.json()) as LocalRelease
@@ -249,7 +348,7 @@ async function readAssetSha256(
   if (checksum?.browser_download_url) {
     try {
       const text = await (
-        await fetch(checksum.browser_download_url, { signal })
+        await fetchWithTimeout(checksum.browser_download_url, {}, signal)
       ).text()
       value = (text.match(/[0-9a-fA-F]{64}/) ?? [''])[0]
     } catch {
@@ -391,7 +490,7 @@ export function maybeNotifyLocalUpdate(info: MobileUpdateInfo | null): void {
   }
   void notifyGatewayUpdate(
     'Agent2API 本地网关有新版本',
-    `发现 ${info.latestVersion}，点开「设置 → 应用更新」可下载安装`,
+    `发现 ${info.latestVersion}，点开「设置 → 应用 → 应用更新」可下载安装`,
   )
 }
 
@@ -400,7 +499,13 @@ export const checkApkUpdate = checkMobileUpdate
 type PluginListenerHandle = { remove: () => Promise<void> }
 
 type ApkUpdaterPlugin = {
-  download(options: { url: string; sha256: string; size: number }): Promise<{
+  download(options: {
+    url: string
+    sha256: string
+    size: number
+    /** 仅本地网关版：原始 Release 资产地址；url 为镜像地址时用于原生侧校验拼接关系 */
+    sourceUrl?: string
+  }): Promise<{
     path: string
     size: number
   }>
@@ -411,7 +516,7 @@ type ApkUpdaterPlugin = {
   downloaded(): Promise<{ exists: boolean; size: number }>
   addListener(
     event: 'downloadProgress',
-    handler: (data: { received: number; total: number; percent: number }) => void,
+    handler: (data: { received: number; total: number; percent: number; resumedFrom?: number }) => void,
   ): Promise<PluginListenerHandle>
 }
 
@@ -436,6 +541,8 @@ export type DownloadProgress = {
   received: number
   total: number
   percent: number
+  /** 原生侧从这个字节数续传（仅本地网关版） */
+  resumedFrom?: number
 }
 
 export async function hasDownloadedApk(): Promise<{ exists: boolean; size: number }> {
@@ -448,6 +555,11 @@ export async function downloadApk(
   url: string,
   onProgress?: (progress: DownloadProgress) => void,
   integrity?: { sha256?: string; size?: number },
+  options?: {
+    config?: UpdateChannelConfig
+    /** 每次尝试一条线路前回调：用于显示“正在尝试 gh-proxy.com（2/3）” */
+    onAttempt?: (attempt: { label: string; index: number; total: number }) => void
+  },
 ): Promise<{ path: string; size: number }> {
   const api = updaterPlugin()
   if (!api) {
@@ -457,20 +569,22 @@ export async function downloadApk(
         : '当前运行在网页端，刷新页面即可获取最新界面',
     )
   }
-  let plan: { url: string; sha256: string; size: number }
+  let sha256 = ''
+  let size = 0
+  let localSourceUrl: string | null = null
   if (isLocalReleaseAsset(url)) {
     // 自打包版：安装包来自本仓库的 GitHub Release，校验值随 Release 资产给出
-    const sha = (integrity?.sha256 || '').toLowerCase()
-    const size = Number(integrity?.size || 0)
-    if (!/^[0-9a-f]{64}$/.test(sha) || !Number.isSafeInteger(size) || size <= 0) {
+    sha256 = (integrity?.sha256 || '').toLowerCase()
+    size = Number(integrity?.size || 0)
+    if (!/^[0-9a-f]{64}$/.test(sha256) || !Number.isSafeInteger(size) || size <= 0) {
       throw new Error('安装包校验摘要无效，已中止下载')
     }
-    plan = { url, sha256: sha, size }
+    localSourceUrl = url
   } else {
     if (!isAllowedWebsiteDownload(url)) {
       throw new Error('更新包必须来自官网可信地址')
     }
-    plan = await apiCall<{ url: string; sha256: string; size: number }>(
+    const plan = await apiCall<{ url: string; sha256: string; size: number }>(
       '/api/update/download-plan',
       { method: 'POST', body: { url } },
     )
@@ -483,15 +597,42 @@ export async function downloadApk(
     ) {
       throw new Error('安装包校验摘要无效，已中止下载')
     }
+    sha256 = plan.sha256
+    size = plan.size
   }
+
+  const attempts: Array<{ url: string; sourceUrl?: string; label: string }> = localSourceUrl
+    ? localDownloadAttempts(localSourceUrl, options?.config ?? getUpdateChannelConfig())
+    : [{ url, label: '官网下载' }]
 
   let handle: PluginListenerHandle | null = null
   if (onProgress) {
     handle = await api.addListener('downloadProgress', data => onProgress(data))
   }
   try {
-    onProgress?.({ received: 0, total: plan.size, percent: 0 })
-    return await api.download(plan)
+    onProgress?.({ received: 0, total: size, percent: 0 })
+    let lastError: unknown = null
+    for (let i = 0; i < attempts.length; i++) {
+      const attempt = attempts[i]
+      options?.onAttempt?.({ label: attempt.label, index: i, total: attempts.length })
+      try {
+        return await api.download({
+          url: attempt.url,
+          sha256,
+          size,
+          ...(attempt.sourceUrl ? { sourceUrl: attempt.sourceUrl } : {}),
+        })
+      } catch (error) {
+        lastError = error
+        const message = error instanceof Error ? error.message : String(error)
+        // 用户取消就不要再换线路；其它失败（超时、HTTP 错误、校验不一致、中断）可以试下一条
+        if (/已取消/.test(message)) throw error
+      }
+    }
+    const detail = lastError instanceof Error ? lastError.message : String(lastError || '未知错误')
+    throw new Error(
+      attempts.length > 1 ? `所有下载线路都失败了：${detail}` : detail,
+    )
   } finally {
     if (handle) void handle.remove()
   }

@@ -15,6 +15,7 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
@@ -68,16 +69,22 @@ public class LocalApkUpdaterPlugin extends Plugin {
         return new File(dir, "agent2api-local-update.apk");
     }
 
-    private File partialFile() {
-        return new File(targetFile().getParentFile(), "agent2api-local-update.apk.part");
+    /** 未完成的下载文件按 sha256 前缀区分：换版本不会把旧包接着拼；重试同一版本可续传。 */
+    private File partialFile(String hash) {
+        return new File(targetFile().getParentFile(),
+            "agent2api-local-update-" + hash.substring(0, 12) + ".part");
     }
 
     /**
-     * 下载 APK。参数 `{ url, sha256, size }`，校验值由网关从官方 API 获取。
-     * 手机自己出网，不经网关中转。
+     * 下载 APK。参数 `{ url, sourceUrl?, sha256, size }`。
      *
-     * 进度通过 `downloadProgress` 事件推送（`{received, total, percent}`），
-     * 界面据此画进度条 —— 不用轮询，省一次往返。
+     *   · 直连：url == sourceUrl（GitHub Release 资产，或官网安装包）；
+     *   · 镜像：url = <镜像前缀><sourceUrl>，sourceUrl 必须是本仓库 Release 资产，
+     *     且整体必须是 https 地址（镜像前缀由界面配置，原生侧只校验拼接关系）；
+     *   · 不支持 Range / 断点的服务器会退化为从头下载；
+     *   · 下载完成后统一对完整文件做 SHA-256 校验，镜像无法替换安装包。
+     *
+     * 进度通过 `downloadProgress` 事件推送（`{received, total, percent, resumedFrom?}`）。
      */
     @PluginMethod
     public void download(PluginCall call) {
@@ -86,23 +93,45 @@ public class LocalApkUpdaterPlugin extends Plugin {
             call.reject("缺少下载地址");
             return;
         }
+        String sourceUrl = call.getString("sourceUrl", "");
         String expectedHash = call.getString("sha256", "");
         if (expectedHash == null || !expectedHash.matches("[0-9a-fA-F]{64}")) {
-            call.reject("官网安装包缺少可信校验值");
+            call.reject("安装包缺少可信校验值");
             return;
         }
+        final String hash = expectedHash.toLowerCase(java.util.Locale.ROOT);
+        boolean mirrorMode = false;
         try {
-            if (!LocalReleaseConnection.isTrustedAsset(new URL(url))) {
+            URL target = new URL(url);
+            if (sourceUrl != null && !sourceUrl.isEmpty()) {
+                URL source = new URL(sourceUrl);
+                if (!LocalReleaseConnection.isLocalReleaseAsset(source)) {
+                    call.reject("更新包只能从本项目的发布库下载");
+                    return;
+                }
+                if (!url.equals(sourceUrl)) {
+                    // 镜像前缀 + 原始 Release 资产地址
+                    if (!url.endsWith(sourceUrl)
+                        || !"https".equalsIgnoreCase(target.getProtocol())
+                        || target.getHost() == null || target.getHost().isEmpty()
+                        || target.getUserInfo() != null || target.getQuery() != null
+                        || target.getRef() != null) {
+                        call.reject("镜像下载地址无效");
+                        return;
+                    }
+                    mirrorMode = true;
+                }
+            } else if (!LocalReleaseConnection.isTrustedAsset(target)) {
                 call.reject("更新包只能从 Agent2API 官网或本项目的发布库下载");
                 return;
             }
         } catch (Exception error) {
-            call.reject("官网安装包地址无效");
+            call.reject("安装包地址无效");
             return;
         }
-        final String hash = expectedHash;
+        final boolean viaMirror = mirrorMode;
         final long expectedSize = call.getData().optLong("size", 0);
-        if (expectedSize <= 0 || expectedSize > MAX_BYTES) { call.reject("官网安装包大小无效"); return; }
+        if (expectedSize <= 0 || expectedSize > MAX_BYTES) { call.reject("安装包大小无效"); return; }
         if (!operationActive.compareAndSet(false, true)) { call.reject("下载正在进行"); return; }
         cancelled.set(false);
 
@@ -112,75 +141,132 @@ public class LocalApkUpdaterPlugin extends Plugin {
             HttpURLConnection connection = null;
             JSObject result = null;
             String failure = null;
+            boolean deletePartial = false;
+            File file = partialFile(hash);
             try {
-                File file = partialFile();
-                if (file.exists() && !file.delete()) throw new Exception("无法清理上次下载的临时文件");
+                if (!file.getParentFile().exists() && !file.getParentFile().mkdirs()) {
+                    throw new Exception("无法创建下载目录");
+                }
+                // 清理旧版本的 .part 残留
+                File[] leftovers = file.getParentFile().listFiles((dir, name) ->
+                    name.startsWith("agent2api-local-update-") && name.endsWith(".part")
+                        && !name.equals(file.getName()));
+                if (leftovers != null) {
+                    for (File leftover : leftovers) {
+                        //noinspection ResultOfMethodCallIgnored
+                        leftover.delete();
+                    }
+                }
                 File old = targetFile();
                 if (old.exists() && !old.delete()) throw new Exception("无法清理上次下载的安装包");
                 if (cancelled.get()) throw new Exception("已取消下载");
 
-                connection = LocalReleaseConnection.open(url, SystemClock.elapsedRealtime() + 12_000, cancelled, connections);
-                int status = connection.getResponseCode();
-                if (status == 429) throw new Exception("官网请求过于频繁，请稍后重试");
-                if (status != HttpURLConnection.HTTP_OK) {
-                    throw new Exception("服务器返回 HTTP " + status);
+                long offset = 0;
+                if (file.exists()) {
+                    offset = file.length();
+                    if (offset >= expectedSize) {
+                        // 极端情况下留下了一个完整的 .part：重新下更稳妥
+                        //noinspection ResultOfMethodCallIgnored
+                        file.delete();
+                        offset = 0;
+                    }
+                }
+                if (offset > 0) {
+                    GatewayService.appendLog("[更新] 发现 " + offset + " 字节未完成数据，尝试续传");
                 }
 
-                long declared = connection.getContentLengthLong();
-                long total = expectedSize > 0 ? expectedSize : declared;
-                if (total > MAX_BYTES || declared > MAX_BYTES) throw new Exception("安装包超过体积上限");
-                input = connection.getInputStream();
-                output = new FileOutputStream(file);
-                MessageDigest digest = MessageDigest.getInstance("SHA-256");
-                byte[] buffer = new byte[64 * 1024];
-                long received = 0;
-                long lastEmit = 0;
-                emitProgress(0, total);
-                int read;
-                while ((read = input.read(buffer)) != -1) {
+                long deadline = SystemClock.elapsedRealtime() + 30_000;
+                for (int attempt = 0; attempt < 2; attempt++) {
                     if (cancelled.get()) throw new Exception("已取消下载");
-                    received += read;
-                    if (received > MAX_BYTES) throw new Exception("安装包超过体积上限");
-                    output.write(buffer, 0, read);
-                    digest.update(buffer, 0, read);
-                    long now = System.currentTimeMillis();
-                    if (now - lastEmit > 200) {
-                        lastEmit = now;
-                        emitProgress(received, total);
+                    String range = offset > 0 ? "bytes=" + offset + "-" : null;
+                    connection = LocalReleaseConnection.open(
+                        url, deadline, cancelled, connections, range, viaMirror);
+                    int status = connection.getResponseCode();
+                    if (status == 416 && offset > 0) {
+                        // 服务器不接受这个续传位置：丢掉 .part 从头来
+                        LocalReleaseConnection.close(connection, connections);
+                        connection = null;
+                        if (!file.delete()) throw new Exception("无法重置续传文件");
+                        offset = 0;
+                        continue;
                     }
-                }
-                output.flush();
-                output.close();
-                output = null;
-                input.close();
-                input = null;
-                if (cancelled.get()) throw new Exception("已取消下载");
-                if (received == 0 || (declared > 0 && received != declared)
-                    || (expectedSize > 0 && received != expectedSize)) {
-                    throw new Exception("安装包不完整，已拒绝使用");
-                }
-                if (!hash.isEmpty()) {
-                    StringBuilder actual = new StringBuilder();
-                    for (byte value : digest.digest()) {
-                        actual.append(String.format(java.util.Locale.ROOT, "%02x", value & 0xff));
+                    if (status == 429) throw new Exception("更新服务器请求过于频繁，请稍后重试");
+                    if (status != HttpURLConnection.HTTP_OK && status != 206) {
+                        throw new Exception("服务器返回 HTTP " + status);
                     }
-                    if (!hash.equalsIgnoreCase(actual.toString())) {
+                    if (status == 206) {
+                        if (offset <= 0) throw new Exception("服务器返回了意外的续传响应");
+                        String contentRange = connection.getHeaderField("Content-Range");
+                        if (contentRange != null && !contentRange.startsWith("bytes " + offset + "-")) {
+                            throw new Exception("续传位置与服务器不一致");
+                        }
+                    } else if (offset > 0) {
+                        // 服务器忽略 Range：从头下载（FileOutputStream 会截断旧数据）
+                        offset = 0;
+                    }
+                    long declared = connection.getContentLengthLong();
+                    if (declared > MAX_BYTES) throw new Exception("安装包超过体积上限");
+                    // 服务器声明的剩余字节数应与发布信息一致（避免把错误页或错位续传当成安装包）
+                    long expectedRemaining = expectedSize - offset;
+                    if (declared > 0 && declared != expectedRemaining) {
+                        throw new Exception("安装包大小与发布信息不一致（服务器 " + declared
+                            + " / 预期 " + expectedRemaining + " 字节）");
+                    }
+                    input = connection.getInputStream();
+                    output = new FileOutputStream(file, offset > 0);
+                    long received = offset;
+                    emitProgress(received, expectedSize, offset);
+                    byte[] buffer = new byte[64 * 1024];
+                    long lastEmit = 0;
+                    int read;
+                    while ((read = input.read(buffer)) != -1) {
+                        if (cancelled.get()) throw new Exception("已取消下载");
+                        received += read;
+                        if (received > expectedSize || received > MAX_BYTES) {
+                            deletePartial = true;
+                            throw new Exception("安装包超过发布体积，已拒绝使用");
+                        }
+                        output.write(buffer, 0, read);
+                        long now = System.currentTimeMillis();
+                        if (now - lastEmit > 200) {
+                            lastEmit = now;
+                            emitProgress(received, expectedSize, 0);
+                        }
+                    }
+                    output.flush();
+                    output.close();
+                    output = null;
+                    input.close();
+                    input = null;
+                    if (cancelled.get()) throw new Exception("已取消下载");
+                    if (received != expectedSize) {
+                        // 连接提前断开：保留 .part，重试时从该位置续传
+                        throw new Exception("下载中断（" + received + "/" + expectedSize + " 字节），重试会继续");
+                    }
+                    String actual = sha256Hex(file);
+                    if (!actual.equalsIgnoreCase(hash)) {
+                        deletePartial = true;
                         throw new Exception("安装包 SHA-256 与可信发布校验值不一致，已拒绝使用");
                     }
+                    File target = targetFile();
+                    if (target.exists() && !target.delete()) throw new Exception("无法替换旧的安装包");
+                    if (!file.renameTo(target)) throw new Exception("无法保存校验后的安装包");
+                    emitProgress(received, expectedSize, 0);
+                    result = new JSObject();
+                    result.put("path", target.getAbsolutePath());
+                    result.put("size", received);
+                    break;
                 }
-                File target = targetFile();
-                if (!file.renameTo(target)) throw new Exception("无法保存校验后的安装包");
-                emitProgress(received, total);
-                result = new JSObject();
-                result.put("path", target.getAbsolutePath());
-                result.put("size", received);
             } catch (Exception error) {
                 failure = cancelled.get() ? "已取消下载" : "下载失败：" + error.getMessage();
             } finally {
                 try { if (input != null) input.close(); } catch (Exception ignored) { }
                 try { if (output != null) output.close(); } catch (Exception ignored) { }
                 LocalReleaseConnection.close(connection, connections);
-                partialFile().delete();
+                if (deletePartial) {
+                    //noinspection ResultOfMethodCallIgnored
+                    file.delete();
+                }
                 operationActive.set(false);
             }
             if (failure != null) call.reject(failure);
@@ -189,12 +275,30 @@ public class LocalApkUpdaterPlugin extends Plugin {
         });
     }
 
-    private void emitProgress(long received, long total) {
+    private void emitProgress(long received, long total, long resumedFrom) {
         JSObject data = new JSObject();
         data.put("received", received);
         data.put("total", total);
         data.put("percent", total > 0 ? (int) (received * 100 / total) : -1);
+        if (resumedFrom > 0) data.put("resumedFrom", resumedFrom);
         notifyListeners("downloadProgress", data);
+    }
+
+    /** 对完整文件计算 SHA-256（续传拼接后也按整包校验）。 */
+    private static String sha256Hex(File file) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (InputStream in = new FileInputStream(file)) {
+            byte[] buffer = new byte[64 * 1024];
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                digest.update(buffer, 0, read);
+            }
+        }
+        StringBuilder actual = new StringBuilder();
+        for (byte value : digest.digest()) {
+            actual.append(String.format(java.util.Locale.ROOT, "%02x", value & 0xff));
+        }
+        return actual.toString();
     }
 
     /** 取消正在进行的下载（已下好的包不动 —— 取消只针对「正在下」这个动作） */

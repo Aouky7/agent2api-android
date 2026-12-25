@@ -42,6 +42,11 @@ final class LocalReleaseConnection {
         return isWebsiteAsset(url) || isLocalReleaseAsset(url);
     }
 
+    /** 镜像模式：只要求 https 且不带 userinfo；最终安装包仍会做 SHA-256 校验。 */
+    static boolean isHttpsTarget(URL url) {
+        return "https".equalsIgnoreCase(url.getProtocol()) && url.getUserInfo() == null;
+    }
+
     /**
      * 重定向目标：官网 CDN，或 GitHub 的发布资产主机。
      * GitHub 在 302 后会跳到 release-assets.githubusercontent.com / objects.githubusercontent.com，
@@ -59,10 +64,22 @@ final class LocalReleaseConnection {
         return host.toLowerCase(java.util.Locale.ROOT).endsWith(".githubusercontent.com");
     }
 
+    /**
+     * 打开下载连接，跟随最多 5 次重定向。
+     *
+     * @param range     断点续传请求头（如 "bytes=1048576-"）；null 表示从头下载
+     * @param mirrorMode true 表示起始地址是「镜像前缀 + 本仓库 Release 资产」，
+     *                   允许镜像/CDN 的 https 重定向；安装包最终会做 SHA-256 校验
+     */
     static HttpURLConnection open(String startUrl, long deadline,
-        AtomicBoolean cancelled, Set<HttpURLConnection> connections) throws Exception {
+        AtomicBoolean cancelled, Set<HttpURLConnection> connections,
+        String range, boolean mirrorMode) throws Exception {
         URL target = new URL(startUrl);
-        if (!isTrustedAsset(target)) throw new Exception("更新包只能从 Agent2API 官网或本项目的发布库下载");
+        if (mirrorMode) {
+            if (!isHttpsTarget(target)) throw new Exception("镜像下载地址必须使用 HTTPS");
+        } else if (!isTrustedAsset(target)) {
+            throw new Exception("更新包只能从 Agent2API 官网或本项目的发布库下载");
+        }
         for (int hop = 0; hop < 5; hop++) {
             if (cancelled.get() || Thread.currentThread().isInterrupted()) throw new Exception("已取消下载");
             HttpURLConnection connection = (HttpURLConnection) target.openConnection();
@@ -75,12 +92,17 @@ final class LocalReleaseConnection {
                 connection.setRequestProperty("User-Agent", "agent2api-mobile");
                 connection.setRequestProperty("Accept", "application/octet-stream");
                 connection.setRequestProperty("Accept-Encoding", "identity");
+                if (range != null && !range.isEmpty()) {
+                    connection.setRequestProperty("Range", range);
+                }
                 int status = connection.getResponseCode();
                 if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
                     String location = connection.getHeaderField("Location");
                     if (location == null || location.isEmpty()) throw new Exception("重定向缺少 Location");
                     target = new URL(target, location);
-                    if (!isTrustedRedirect(target)) {
+                    if (mirrorMode) {
+                        if (!isHttpsTarget(target)) throw new Exception("镜像重定向到了不安全的地址");
+                    } else if (!isTrustedRedirect(target)) {
                         throw new Exception("更新包重定向到了不可信的地址");
                     }
                     close(connection, connections);
@@ -98,8 +120,8 @@ final class LocalReleaseConnection {
 
     static int remaining(long deadline) throws Exception {
         long remaining = deadline - SystemClock.elapsedRealtime();
-        if (remaining <= 0) throw new Exception("连接官网超时");
-        return (int) Math.min(8_000, remaining);
+        if (remaining <= 0) throw new Exception("连接更新服务器超时");
+        return (int) Math.min(15_000, remaining);
     }
 
     static void close(HttpURLConnection connection, Set<HttpURLConnection> connections) {
