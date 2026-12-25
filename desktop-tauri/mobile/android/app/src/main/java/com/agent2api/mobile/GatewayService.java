@@ -1,5 +1,6 @@
 package com.agent2api.mobile;
 
+import android.app.AppOpsManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -9,6 +10,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
+import android.provider.Settings;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
@@ -81,6 +83,10 @@ public class GatewayService extends Service {
     private static PowerManager.WakeLock wakeLock;
     private static volatile boolean shouldRun = false;
     private static int restarts = 0;
+    private static AppOpsManager.OnOpChangedListener overlayWatcher;
+
+    /** 用户手动点「停止」时置位，阻止保活看门狗把服务又拉起来；用户再次启动时清除。 */
+    public static final String PREF_MANUAL_STOP = "manualStop";
 
     // ───────────────────────────── 对外状态（供 LocalGateway 插件读取） ──
 
@@ -133,19 +139,63 @@ public class GatewayService extends Service {
     // ───────────────────────────── 生命周期 ──────────────────────────
 
     public static void start(Context context) {
+        prefs(context).edit().putBoolean(PREF_MANUAL_STOP, false).apply();
         Intent intent = new Intent(context, GatewayService.class).setAction(ACTION_START);
         ContextCompat.startForegroundService(context, intent);
     }
 
     public static void stop(Context context) {
+        prefs(context).edit().putBoolean(PREF_MANUAL_STOP, true).apply();
         Intent intent = new Intent(context, GatewayService.class).setAction(ACTION_STOP);
         context.startService(intent);
     }
 
     /** 改端口/局域网开关后重建进程：停旧进程，按新配置重新拉起。 */
     public static void restart(Context context) {
+        prefs(context).edit().putBoolean(PREF_MANUAL_STOP, false).apply();
         Intent intent = new Intent(context, GatewayService.class).setAction(ACTION_RESTART);
         ContextCompat.startForegroundService(context, intent);
+    }
+
+    /**
+     * 把「悬浮窗保活」偏好同步到悬浮球：服务在跑（或启动/重启中）且已授权才显示，
+     * 否则隐藏。插件每次 status() 都会调用，因此用户去系统设置授权后回到 App
+     * 无需重启服务即可出现悬浮球。
+     */
+    public static void applyFloating(Context context) {
+        if (context == null) {
+            return;
+        }
+        try {
+            SharedPreferences sp = prefs(context);
+            boolean enabled = sp.getBoolean("floating", false);
+            String style = sp.getString("floatingStyle", "ball");
+            boolean permitted = Settings.canDrawOverlays(context);
+            if (enabled && permitted && shouldRun && !"stopped".equals(phase)) {
+                FloatingBall.show(context, style, phase, ready);
+            } else {
+                FloatingBall.hide();
+            }
+        } catch (Exception e) {
+            android.util.Log.e(TAG, "同步悬浮球状态失败", e);
+        }
+    }
+
+    public static boolean isFloatingVisible() {
+        return FloatingBall.isVisible();
+    }
+
+    public static boolean isWakeLockHeld() {
+        try {
+            return wakeLock != null && wakeLock.isHeld();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** 供保活看门狗 / 悬浮球把事件写进「本机网关 → 查看日志」。 */
+    public static void appendLog(String line) {
+        log(line);
     }
 
     public static SharedPreferences prefs(Context context) {
@@ -186,7 +236,20 @@ public class GatewayService extends Service {
             port = prefs(this).getInt("port", 3066);
         }
         startForegroundNotification("正在重启…");
+        registerOverlayWatcher();
+        applyFloating(this);
+        KeepAliveReceiver.schedule(this);
         startWorker();
+    }
+
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        super.onTaskRemoved(rootIntent);
+        // 用户从最近任务划掉 App 时，前台服务默认继续运行；再挂一个 3 秒后的复活闹钟，
+        // 万一 OEM 紧接着把服务也清了，由 KeepAliveReceiver 重新拉起（受后台启动限制约束）。
+        if (shouldRun) {
+            KeepAliveReceiver.scheduleRevive(this);
+        }
     }
 
     @Override
@@ -194,6 +257,8 @@ public class GatewayService extends Service {
         shouldRun = false;
         killProcess();
         releaseWakeLock();
+        unregisterOverlayWatcher();
+        FloatingBall.hide();
         super.onDestroy();
     }
 
@@ -220,6 +285,9 @@ public class GatewayService extends Service {
             startForegroundNotification("正在启动…");
             acquireWakeLock();
         }
+        registerOverlayWatcher();
+        applyFloating(this);
+        KeepAliveReceiver.schedule(this);
         startWorker();
     }
 
@@ -281,6 +349,7 @@ public class GatewayService extends Service {
         }
         log("[service] " + message);
         startForegroundNotification("启动失败：" + message);
+        applyFloating(this);
     }
 
     /**
@@ -478,6 +547,7 @@ public class GatewayService extends Service {
             lastError = "启动网关进程失败：" + e;
             log("[service] " + lastError);
             startForegroundNotification("启动失败");
+            applyFloating(this);
         }
     }
 
@@ -507,10 +577,12 @@ public class GatewayService extends Service {
                 phase = "running";
                 log("[service] 网关健康检查通过：http://127.0.0.1:" + port + "/health");
                 startForegroundNotification("运行中 · 127.0.0.1:" + port);
+                applyFloating(this);
             } else if (shouldRun && current.isAlive()) {
                 phase = "unhealthy";
                 log("[service] 健康检查超时（60 秒），进程仍在运行，继续观察");
                 startForegroundNotification("启动较慢，仍在等待…");
+                applyFloating(this);
             }
 
             // 2) 等待进程退出
@@ -542,12 +614,14 @@ public class GatewayService extends Service {
                     lastError = "网关多次异常退出（最后退出码 " + lastExitCode + "）";
                     startForegroundNotification("启动失败");
                     stopForegroundCompat();
+                    applyFloating(this);
                     return;
                 }
                 restarts++;
                 phase = "restarting";
                 delay = Math.min(10, 2L * restarts);
                 log("[service] 异常退出，将在 " + delay + " 秒后第 " + restarts + " 次重启");
+                applyFloating(this);
             }
             // 等待不要持锁：否则 stopGateway()（主线程）会被卡住最多 10 秒
             try {
@@ -597,6 +671,9 @@ public class GatewayService extends Service {
             phase = "stopped";
             stopForegroundCompat();
             releaseWakeLock();
+            KeepAliveReceiver.cancel(this);
+            unregisterOverlayWatcher();
+            FloatingBall.hide();
             stopSelf();
         }
     }
@@ -757,6 +834,51 @@ public class GatewayService extends Service {
             //noinspection deprecation
             stopForeground(true);
         }
+    }
+
+    /**
+     * 监听悬浮窗权限变化：用户在系统设置里授权/收回「显示在其他应用上层」时，
+     * 立即同步悬浮球，不必等下次轮询。
+     */
+    private void registerOverlayWatcher() {
+        if (overlayWatcher != null) {
+            return;
+        }
+        try {
+            AppOpsManager ops = (AppOpsManager) getSystemService(Context.APP_OPS_SERVICE);
+            if (ops == null) {
+                return;
+            }
+            overlayWatcher = new AppOpsManager.OnOpChangedListener() {
+                @Override
+                public void onOpChanged(String op, String packageName) {
+                    if (getPackageName().equals(packageName)) {
+                        applyFloating(GatewayService.this);
+                    }
+                }
+            };
+            //noinspection deprecation
+            ops.startWatchingMode(AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW,
+                    getPackageName(), overlayWatcher);
+        } catch (Exception e) {
+            android.util.Log.e(TAG, "监听悬浮窗权限失败", e);
+            overlayWatcher = null;
+        }
+    }
+
+    private void unregisterOverlayWatcher() {
+        if (overlayWatcher == null) {
+            return;
+        }
+        try {
+            AppOpsManager ops = (AppOpsManager) getSystemService(Context.APP_OPS_SERVICE);
+            if (ops != null) {
+                ops.stopWatchingMode(overlayWatcher);
+            }
+        } catch (Exception ignored) {
+            // ignore
+        }
+        overlayWatcher = null;
     }
 
     private void acquireWakeLock() {

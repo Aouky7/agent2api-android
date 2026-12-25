@@ -10,6 +10,7 @@ import {
   stopGateway,
   type GatewayStatus,
 } from '../core/local-gateway'
+import { keepAliveStatus, keepAliveSummary, type KeepAliveStatus } from '../core/keepalive'
 import { CommonSwitch, ListGroup, ListItem, SectionHeader, TonalChip } from '../ui/components'
 
 /**
@@ -18,6 +19,7 @@ import { CommonSwitch, ListGroup, ListItem, SectionHeader, TonalChip } from '../
  */
 export function LocalGatewaySection() {
   const [status, setStatus] = useState<GatewayStatus | null>(null)
+  const [keepAlive, setKeepAlive] = useState<KeepAliveStatus | null>(null)
   const [busy, setBusy] = useState(false)
   const [showLogs, setShowLogs] = useState(false)
   const [portText, setPortText] = useState('')
@@ -27,8 +29,10 @@ export function LocalGatewaySection() {
     if (!available) return
     let cancelled = false
     const tick = async () => {
-      const next = await gatewayStatus()
-      if (cancelled || !next) return
+      const [next, keepAliveNext] = await Promise.all([gatewayStatus(), keepAliveStatus()])
+      if (cancelled) return
+      if (keepAliveNext) setKeepAlive(keepAliveNext)
+      if (!next) return
       setStatus(next)
       setPortText(prev => (prev === '' ? String(next.port) : prev))
       if (next.port && next.port !== Number(localStorage.getItem('agent2api.localPort') || 0)) {
@@ -88,6 +92,13 @@ export function LocalGatewaySection() {
     <>
       <SectionHeader title='本机网关' />
       <ListGroup>
+        <ListItem
+          icon='shield'
+          title='后台运行'
+          subtitle={keepAliveSummary(keepAlive)}
+          chevron
+          onClick={() => store.openSheet({ kind: 'background-run' })}
+        />
         <ListItem
           icon='server'
           title='本机网关服务'

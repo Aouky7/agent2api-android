@@ -4,9 +4,11 @@
 
 插入内容：
   · 权限：FOREGROUND_SERVICE / FOREGROUND_SERVICE_SPECIAL_USE / POST_NOTIFICATIONS /
-          WAKE_LOCK / RECEIVE_BOOT_COMPLETED
+          WAKE_LOCK / RECEIVE_BOOT_COMPLETED / SYSTEM_ALERT_WINDOW /
+          REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
   · service com.agent2api.mobile.GatewayService（specialUse 前台服务）
-  · receiver com.agent2api.mobile.BootReceiver（开机自启）
+  · receiver com.agent2api.mobile.BootReceiver（开机自启 / 覆盖安装）
+  · receiver com.agent2api.mobile.KeepAliveReceiver（保活看门狗，显式广播，不导出）
 并把 application 的 extractNativeLibs 改成 true —— 官方包是 false（.so 直接从 APK
 mmap），而我们要 exec nativeLibraryDir 里的网关二进制，必须让系统解压到 lib 目录。
 """
@@ -50,6 +52,23 @@ def find(node, name):
     return None
 
 
+def component_by_name(app, tag, name):
+    for c in app.children:
+        if c.kind == 'start' and c.name == tag:
+            for a in c.attrs:
+                if a.name == 'name' and a.data == name:
+                    return c
+    return None
+
+
+def add_component(app, tag, attrs, children=None):
+    node = make_el(tag, attrs, children)
+    end_idx = len(app.children) - 1  # 末尾是 application 的 end 节点
+    app.children.insert(end_idx, node)
+    node.parent = app
+    return node
+
+
 def apply(root):
     manifest = find(root, 'manifest')
     assert manifest is not None
@@ -61,6 +80,8 @@ def apply(root):
         'android.permission.POST_NOTIFICATIONS',
         'android.permission.WAKE_LOCK',
         'android.permission.RECEIVE_BOOT_COMPLETED',
+        'android.permission.SYSTEM_ALERT_WINDOW',
+        'android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
     ]
     existing = set()
     last_perm_idx = -1
@@ -91,37 +112,51 @@ def apply(root):
             a.data = 0xFFFFFFFF
 
     # service（带 <property> 说明 specialUse 子类型）
-    if find(app, 'service') is None:
+    if component_by_name(app, 'service', PKG + '.GatewayService') is None:
         prop = make_el('property', [
             str_attr('name', 'android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE'),
             str_attr('value', 'local_ai_gateway'),
         ])
-        svc = make_el('service', [
+        add_component(app, 'service', [
             str_attr('name', PKG + '.GatewayService'),
             bool_attr('exported', False),
             int_attr('foregroundServiceType', 0x40000000),  # specialUse
         ], [prop])
-        end_idx = len(app.children) - 1  # 末尾是 application 的 end 节点
-        app.children.insert(end_idx, svc)
-        svc.parent = app
 
-    # receiver（开机自启）
-    if find(app, 'receiver') is None or not any(
-            a.name == 'name' and a.data == PKG + '.BootReceiver'
-            for r in [c for c in app.children if c.kind == 'start' and c.name == 'receiver']
-            for a in r.attrs):
+    # receiver（开机自启 / 覆盖安装）
+    boot = component_by_name(app, 'receiver', PKG + '.BootReceiver')
+    if boot is None:
         filt = make_el('intent-filter', [], [
             make_el('action', [str_attr('name', 'android.intent.action.BOOT_COMPLETED')]),
             make_el('action', [str_attr('name', 'android.intent.action.QUICKBOOT_POWERON')]),
+            make_el('action', [str_attr('name', 'android.intent.action.MY_PACKAGE_REPLACED')]),
         ])
-        rcv = make_el('receiver', [
+        add_component(app, 'receiver', [
             str_attr('name', PKG + '.BootReceiver'),
             bool_attr('enabled', True),
             bool_attr('exported', True),
         ], [filt])
-        end_idx = len(app.children) - 1
-        app.children.insert(end_idx, rcv)
-        rcv.parent = app
+    else:
+        # 已有 BootReceiver 时补齐 MY_PACKAGE_REPLACED action
+        filt = find(boot, 'intent-filter')
+        if filt is not None:
+            has = any(c.kind == 'start' and c.name == 'action'
+                      and any(a.name == 'name' and a.data == 'android.intent.action.MY_PACKAGE_REPLACED'
+                              for a in c.attrs)
+                      for c in filt.children)
+            if not has:
+                act = make_el('action', [str_attr('name', 'android.intent.action.MY_PACKAGE_REPLACED')])
+                end_idx = len(filt.children) - 1
+                filt.children.insert(end_idx, act)
+                act.parent = filt
+
+    # receiver（保活看门狗：显式广播，不导出）
+    if component_by_name(app, 'receiver', PKG + '.KeepAliveReceiver') is None:
+        add_component(app, 'receiver', [
+            str_attr('name', PKG + '.KeepAliveReceiver'),
+            bool_attr('enabled', True),
+            bool_attr('exported', False),
+        ])
 
     return root
 

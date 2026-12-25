@@ -71,6 +71,7 @@ export type SheetState =
   | { kind: 'notifications' }
   | { kind: 'oauth' }
   | { kind: 'pricing'; provider?: string; model?: string; pricing?: import('./pricing').ModelPricingInfo | null }
+  | { kind: 'background-run' }
   | null
 
 export type ToastItem = {

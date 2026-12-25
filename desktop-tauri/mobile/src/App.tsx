@@ -15,6 +15,7 @@ import { KeyEditorSheet, ModelMappingSheet, ModelTestSheet } from './views/Forwa
 import { KeysView } from './views/KeysView'
 import { ModelsView } from './views/ModelsView'
 import { NavCustomizerSheet } from './views/NavCustomizerSheet'
+import { BackgroundRunSheet } from './views/BackgroundRunSheet'
 import { RoutingView } from './views/RoutingView'
 import { ScheduledView } from './views/ScheduledView'
 import {
@@ -75,6 +76,8 @@ function ActiveSheetHost() {
           onClose={close}
         />
       )
+    case 'background-run':
+      return <BackgroundRunSheet onClose={close} />
     default:
       return null
   }

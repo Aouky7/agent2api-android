@@ -129,6 +129,14 @@ public class LocalGatewayPlugin extends Plugin {
         Boolean autostart = call.getBoolean("autostart");
         if (autostart != null) {
             editor.putBoolean("autostart", autostart);
+            // 关掉「打开应用时自动启动」后不再挂保活看门狗；重新打开时若服务在跑则恢复
+            if (autostart) {
+                if (GatewayService.isRunning() || !"stopped".equals(GatewayService.getPhase())) {
+                    KeepAliveReceiver.schedule(getContext());
+                }
+            } else {
+                KeepAliveReceiver.cancel(getContext());
+            }
         }
         editor.apply();
         if (restart && (GatewayService.isRunning() || "starting".equals(GatewayService.getPhase()))) {

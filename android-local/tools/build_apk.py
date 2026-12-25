@@ -6,10 +6,11 @@
 
   1. 以官方 APK 为底包（dex / 资源 / 清单原样带过去）
   2. AndroidManifest.xml 用 axml.py + patch_manifest.py 直接改二进制清单：
-       插入 GatewayService（specialUse 前台服务）、BootReceiver、5 项权限，
-       把 extractNativeLibs 改为 true，把 package 改成 com.agent2api.local
-  3. 新 Java 类（GatewayService / LocalGatewayPlugin / BootReceiver）编进
-     classes2.dex（由 build-apk.sh 生成）
+       插入 GatewayService（specialUse 前台服务）、BootReceiver、KeepAliveReceiver
+       与保活/悬浮窗相关权限，把 extractNativeLibs 改为 true，
+       把 package 改成 com.agent2api.local
+  3. 新 Java 类（GatewayService / LocalGatewayPlugin / BootReceiver / FloatingBall /
+     KeepAlivePlugin / KeepAliveReceiver 等）编进 classes2.dex（由 build-apk.sh 生成）
   4. 替换 assets/public（手机端界面）与插件表，加入 assets/ui（完整网页面板）、
      lib/arm64-v8a/libagent2api-server.so
 """
@@ -41,6 +42,10 @@ PLUGINS_JSON = '''[
 \t{
 \t\t"pkg": "local-apk-updater",
 \t\t"classpath": "com.agent2api.mobile.LocalApkUpdaterPlugin"
+\t},
+\t{
+\t\t"pkg": "keep-alive",
+\t\t"classpath": "com.agent2api.mobile.KeepAlivePlugin"
 \t}
 ]
 '''

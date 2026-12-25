@@ -54,8 +54,16 @@ MainActivity（官方 dex）
   （自有更新通道的下载/安装插件，允许 GitHub Release 资产）
 - `desktop-tauri/mobile/android/app/src/main/java/com/agent2api/mobile/LocalReleaseConnection.java`
 - `desktop-tauri/mobile/android/app/src/main/java/com/agent2api/mobile/BootReceiver.java`
+- `desktop-tauri/mobile/android/app/src/main/java/com/agent2api/mobile/FloatingBall.java`
+  （状态悬浮球 / 隐藏窗口，跟随 GatewayService 生命周期）
+- `desktop-tauri/mobile/android/app/src/main/java/com/agent2api/mobile/KeepAlivePlugin.java`
+  （后台运行页的权限 / 状态桥）
+- `desktop-tauri/mobile/android/app/src/main/java/com/agent2api/mobile/KeepAliveReceiver.java`
+  （保活看门狗：15 分钟自检 + 划掉任务后复活）
 - `desktop-tauri/mobile/src/core/local-gateway.ts`
+- `desktop-tauri/mobile/src/core/keepalive.ts`
 - `desktop-tauri/mobile/src/views/LocalGatewaySection.tsx`
+- `desktop-tauri/mobile/src/views/BackgroundRunSheet.tsx`（「后台运行」页）
 - `desktop-tauri/mobile/src/ui/UpdateBanner.tsx`
 - `android-local/`（本目录：离线打包工具）
 
@@ -68,6 +76,10 @@ MainActivity（官方 dex）
 - `desktop-tauri/mobile/src/core/updater.ts`（自有更新通道：读本仓库 Release，
   按 versionCode 判断新旧；下载走 `LocalApkUpdater`）
 - `desktop-tauri/mobile/src/views/SettingsView.tsx`（挂载「本机网关」区块）
+- `desktop-tauri/mobile/src/core/store.ts`、`desktop-tauri/mobile/src/App.tsx`
+  （「后台运行」页的 sheet 注册）
+- `android-local/build-apk.sh`、`android-local/tools/build_apk.py`、
+  `android-local/tools/patch_manifest.py`（新类 / 新插件 / 新权限 / 新接收器）
 - `desktop-tauri/src-tauri/server/src/server/core/...`（9 处 `use super::super` 改为
   `crate::...` 绝对路径）——修 Android 目标交叉编译时的模块解析错误
 
@@ -119,6 +131,36 @@ App 巡检到该 Release（tag 换算的 versionCode 大于当前安装包）后
 
 ---
 
+## 后台运行与保活
+
+设置页「本机网关 → 后台运行」提供一页式保活设置（界面参考 GGGateway 的后台运行页）：
+
+- **电池优化**：显示是否已忽略电池优化；点「设置电池优化」跳系统确认框
+  （`ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`，失败回退到系统列表页）。
+  进入白名单后锁屏时网络与 CPU 不受 Doze 限制，同时也是 Android 12+
+  从后台启动前台服务的豁免条件之一。
+- **悬浮窗保活**：开关 + 样式（「状态悬浮球」/「隐藏窗口」），需要
+  `SYSTEM_ALERT_WINDOW`（「显示在其他应用上层」）。未授权时打开开关会直接跳授权页，
+  授权后回到 App 自动生效（`AppOpsManager` 监听权限变化，服务在跑就立即显示）。
+  - 状态悬浮球：深色圆球 + `A2` 标记 + 右下角状态点（绿=运行中 / 橙=启动中 / 红=失败）。
+    可拖动、松手吸附左右边缘并记住位置；无操作 3 秒后自动贴边半隐藏；单击打开 App。
+  - 隐藏窗口：贴边的 8dp 半透明小点（`FLAG_NOT_TOUCHABLE`），几乎不可见，仅用于保活。
+  - 悬浮球不单独起 Service，跟随 `GatewayService` 生命周期：服务运行时显示、停止时移除。
+- **保活状态**：前台服务 / 唤醒锁 / 通知权限一目了然；底部有「打开应用详情」按钮，
+  方便去各厂商 ROM 里开自启动、关闭省电限制。
+- **保活链路**（多层兜底）：
+  1. `specialUse` 前台服务 + 常驻通知（已有）+ `START_STICKY`；
+  2. 服务运行期间持有 `PARTIAL_WAKE_LOCK`（已有）；
+  3. 电池优化白名单 / 可见悬浮窗——两者也是 Android 12+ 从后台拉起前台服务的豁免条件；
+  4. `KeepAliveReceiver` 看门狗：每 15 分钟 `setAndAllowWhileIdle` 自检，
+     服务被清掉就重新拉起；`onTaskRemoved`（从最近任务划掉 App）后 3 秒再补一次；
+     用户手动「停止」后不复活（`manualStop` 偏好），下次手动启动或开机恢复；
+  5. `BootReceiver`：开机 / 覆盖安装（`MY_PACKAGE_REPLACED`）后按「自动启动」拉起。
+- 看门狗从后台拉起服务受 Android 12+ 限制：未关电池优化且没有可见悬浮窗时
+  会抛 `ForegroundServiceStartNotAllowedException`，代码已捕获并写入日志，不会崩溃。
+- 适用限制：OEM 的省电策略仍可能强杀；多任务锁定 / 自启动仍需在系统设置里手动开启
+  （页面底部有入口与提示）。悬浮球权限被收回时会自动隐藏，重新授权后恢复。
+
 ## 重新打包
 
 ### 环境
@@ -154,12 +196,15 @@ cd android-local
 
 1. 安装 APK → 打开 App → 授权通知 → 网关自动启动（通知栏显示运行中）。
 2. 手机浏览器打开 `http://127.0.0.1:3066/`，注册管理员（或使用 API Key）。
-3. 手机端界面底部导航进入「设置 → 本机网关」可看状态、改端口、开局域网访问。
+3. 手机端界面底部导航进入「设置 → 本机网关」可看状态、改端口、开局域网访问；
+   「本机网关 → 后台运行」里可按需设置电池优化、悬浮窗保活与自启动。
 
 ## 注意
 
 - 只有 `arm64-v8a`（64 位 ARM）。
 - 自签名，与官方 APK 签名不同、包名不同，不能互相覆盖安装。
-- App 退出/被系统回收后前台服务可能被厂商省电策略杀掉；需要常驻的话在系统里
-  允许后台高耗电 / 自启动。
+- App 退出/被系统回收后前台服务可能被厂商省电策略杀掉；需要常驻的话在「设置 →
+  本机网关 → 后台运行」里关闭电池优化、开启悬浮窗保活，并在系统里允许后台高耗电 / 自启动。
+- 悬浮窗保活使用 `SYSTEM_ALERT_WINDOW`，电池优化使用
+  `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`；侧载安装无碍，如需上架 Google Play 需另行评估政策。
 - 本版不走上游的「检查更新」通道（官方包与本包签名不同，无法覆盖安装）。
