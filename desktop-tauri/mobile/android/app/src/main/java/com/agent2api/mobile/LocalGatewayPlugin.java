@@ -1,0 +1,136 @@
+package com.agent2api.mobile;
+
+import android.Manifest;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.content.SharedPreferences;
+import androidx.core.content.ContextCompat;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+
+/**
+ * 本机网关的 JS 桥：网页 UI 通过 window.Capacitor.Plugins.LocalGateway 查询状态、
+ * 启停服务、读取日志、修改端口/局域网开关。
+ *
+ * 本类同时承担「打开 App 即拉起网关」的职责：Capacitor 在创建桥时会调用
+ * {@link #load()}，这里按偏好自动启动前台服务，并申请通知权限。这样不必改
+ * 官方壳的 MainActivity（手工打包时 MainActivity 来自官方 dex，无法替换）。
+ */
+@CapacitorPlugin(name = "LocalGateway")
+public class LocalGatewayPlugin extends Plugin {
+
+    private static final int REQUEST_POST_NOTIFICATIONS = 1001;
+
+    @Override
+    public void load() {
+        try {
+            boolean autostart = GatewayService.prefs(getContext()).getBoolean("autostart", true);
+            if (autostart) {
+                GatewayService.start(getContext());
+            }
+        } catch (Exception e) {
+            // 启动失败不能让插件本身加载失败，否则 JS 桥也不可用（设置页就看不到状态了）
+            android.util.Log.e("Agent2ApiGateway", "自动启动失败", e);
+        }
+        ensureNotificationPermission();
+    }
+
+    /**
+     * Android 13 起前台服务的常驻通知需要 POST_NOTIFICATIONS 授权，否则用户看不到
+     * “本机网关运行中”的提示（服务本身仍能跑）。这里只在首次进入时请求一次。
+     */
+    private void ensureNotificationPermission() {
+        if (Build.VERSION.SDK_INT < 33) {
+            return;
+        }
+        if (ContextCompat.checkSelfPermission(getContext(), Manifest.permission.POST_NOTIFICATIONS)
+                == PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
+        // 反射取 Activity：Plugin.getActivity() 的返回类型是 FragmentActivity，
+        // 直接调用会把 androidx.fragment / lifecycle 一大串类拖进编译期依赖。
+        try {
+            Object activity = getClass().getMethod("getActivity").invoke(this);
+            if (activity instanceof android.app.Activity) {
+                ((android.app.Activity) activity).requestPermissions(
+                        new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                        REQUEST_POST_NOTIFICATIONS);
+            }
+        } catch (Exception ignored) {
+            // 拿不到 Activity 就不申请；前台服务本身仍能运行
+        }
+    }
+
+    private JSObject snapshot() {
+        JSObject ret = new JSObject();
+        int port = GatewayService.getPort();
+        ret.put("running", GatewayService.isRunning());
+        ret.put("ready", GatewayService.isReady());
+        ret.put("port", port);
+        ret.put("base", "http://127.0.0.1:" + port);
+        ret.put("lastError", GatewayService.getLastError());
+        ret.put("exitCode", GatewayService.getLastExitCode());
+        ret.put("phase", GatewayService.getPhase());
+        ret.put("logs", GatewayService.getLogs());
+        SharedPreferences sp = GatewayService.prefs(getContext());
+        ret.put("lan", sp.getBoolean("lan", false));
+        ret.put("autostart", sp.getBoolean("autostart", true));
+        return ret;
+    }
+
+    @PluginMethod
+    public void status(PluginCall call) {
+        call.resolve(snapshot());
+    }
+
+    @PluginMethod
+    public void start(PluginCall call) {
+        GatewayService.start(getContext());
+        call.resolve(snapshot());
+    }
+
+    @PluginMethod
+    public void stop(PluginCall call) {
+        GatewayService.stop(getContext());
+        call.resolve(snapshot());
+    }
+
+    @PluginMethod
+    public void configure(PluginCall call) {
+        SharedPreferences prefs = GatewayService.prefs(getContext());
+        SharedPreferences.Editor editor = prefs.edit();
+        boolean restart = false;
+        Integer port = call.getInt("port");
+        if (port != null && port >= 1024 && port <= 65535) {
+            if (prefs.getInt("port", 3066) != port) {
+                restart = true;
+            }
+            editor.putInt("port", port);
+        }
+        Boolean lan = call.getBoolean("lan");
+        if (lan != null) {
+            if (prefs.getBoolean("lan", false) != lan) {
+                restart = true;
+            }
+            editor.putBoolean("lan", lan);
+        }
+        Boolean autostart = call.getBoolean("autostart");
+        if (autostart != null) {
+            editor.putBoolean("autostart", autostart);
+        }
+        editor.apply();
+        if (restart && (GatewayService.isRunning() || "starting".equals(GatewayService.getPhase()))) {
+            GatewayService.restart(getContext());
+        }
+        call.resolve(snapshot());
+    }
+
+    @PluginMethod
+    public void clearLogs(PluginCall call) {
+        GatewayService.clearLogs();
+        call.resolve(snapshot());
+    }
+}

@@ -1,0 +1,123 @@
+# Android 本地网关版（`Android-LocalGateway`）
+
+把 Agent2API 的 Rust 网关服务端 **直接打进安卓 APK**：App 打开即在本机启动网关
+（默认 `127.0.0.1:3066`），完整管理面板（`assets/ui`）与手机端界面（`assets/public`）
+都在包里，不依赖电脑或外部服务器。
+
+这是对上游 [aimod-cc/Agent2API](https://github.com/aimod-cc/Agent2API) 3.7.5 的
+**修改版（fork）**，沿用上游的 AGPL-3.0 协议。上游改动全部保留，本目录（及下面列出的
+改动文件）是在它之上的安卓本地化改造。
+
+---
+
+## 与官方 App 的区别
+
+| 项 | 官方 App（`com.agent2api.mobile`） | 本版（`com.agent2api.local`） |
+| --- | --- | --- |
+| 定位 | 远程管理客户端 | 本机网关 + 管理客户端 |
+| 内置服务端 | 无 | `lib/arm64-v8a/libagent2api-server.so`（Android 交叉编译） |
+| 数据目录 | 只存服务器地址 | `files/agent2api/`（SQLite、密钥、插件、日志） |
+| 默认端口 | — | 3066（避开桌面版常用的 3065） |
+| 应用名 | Agent2API | Agent2API 本地网关 |
+| 包名 | `com.agent2api.mobile` | `com.agent2api.local`（与官方 App 可并存） |
+
+## 运行时结构
+
+```
+MainActivity（官方 dex）
+  └─ Capacitor Bridge 自动加载 assets/capacitor.plugins.json 里的 LocalGatewayPlugin
+       └─ load() → 申请通知权限 + GatewayService.start()（前台服务）
+            ├─ 解压 assets/ui → {filesDir}/ui（版本变化时重解压）
+            ├─ 拉起 nativeLibraryDir/libagent2api-server.so
+            │    AGENT2API_PROXY_HOME = {filesDir}/agent2api
+            │    AGENT2API_UI_DIR     = {filesDir}/ui
+            │    AGENT2API_HOST       = 127.0.0.1 或 0.0.0.0（局域网开关）
+            │    AGENT2API_PROXY_PORT = 3066（默认，可在设置里改）
+            │    AGENT2API_SELF_UPDATE=0  AGENT2API_CAPTCHA_ENABLED=0
+            └─ 健康探测 /health、异常退出自动重启（最多 5 次）
+```
+
+- **二进制为什么在 `jniLibs`**：Android 10+（API 29）禁止执行应用私有可写目录里的
+  文件（W^X）。以 `lib*.so` 形式放进 APK，安装时由系统解压到 `nativeLibraryDir`
+  （0755，可执行）才能被 `ProcessBuilder` 拉起。因此 `extractNativeLibs=true`。
+- **面板**：设置页「本机网关」可看状态、启停、局域网开关、自动启动、端口、日志。
+  完整管理面板由内置网关在 `http://127.0.0.1:3066/` 提供（手机浏览器可直接访问）。
+- **数据目录**：`{filesDir}/agent2api`，卸载才清空。
+
+## 改动的文件
+
+新增：
+
+- `desktop-tauri/mobile/android/app/src/main/java/com/agent2api/mobile/GatewayService.java`
+- `desktop-tauri/mobile/android/app/src/main/java/com/agent2api/mobile/LocalGatewayPlugin.java`
+- `desktop-tauri/mobile/android/app/src/main/java/com/agent2api/mobile/BootReceiver.java`
+- `desktop-tauri/mobile/src/core/local-gateway.ts`
+- `desktop-tauri/mobile/src/views/LocalGatewaySection.tsx`
+- `android-local/`（本目录：离线打包工具）
+
+修改：
+
+- `desktop-tauri/mobile/android/app/build.gradle`（`useLegacyPackaging`）
+- `desktop-tauri/mobile/android/app/src/main/AndroidManifest.xml`（service / receiver / 权限）
+- `desktop-tauri/mobile/android/app/src/main/java/.../MainActivity.java`（Gradle 路线注册插件）
+- `desktop-tauri/mobile/src/core/servers.ts`（内置「本机网关」服务器）
+- `desktop-tauri/mobile/src/core/updater.ts`（本地版不走上游更新通道）
+- `desktop-tauri/mobile/src/views/SettingsView.tsx`（挂载「本机网关」区块）
+- `desktop-tauri/src-tauri/server/src/server/core/...`（9 处 `use super::super` 改为
+  `crate::...` 绝对路径）——修 Android 目标交叉编译时的模块解析错误
+
+## 插件在 Android 上的可用性（实测）
+
+| 类型 | 结论 |
+| --- | --- |
+| 提供商插件（WASM） | ✅ 可用（wasmtime 跑在 Rust 进程内） |
+| 定时任务插件（QuickJS 脚本） | ✅ 可用（rquickjs 进程内） |
+| 本地用量采集（WASM） | ⚠️ 引擎可用，但 Android 沙箱读不到其它 App 数据 |
+| 脚本插件（Bun 宿主 JS） | ❌ Bun 没有 Android 版本，报「Bun 暂无适用于当前系统与处理器的运行时」 |
+
+---
+
+## 重新打包
+
+### 环境
+
+- Node.js 20+（构建手机端界面）
+- Rust + `rustup target add aarch64-linux-android`
+- Android NDK r27c、Android SDK（platform 36 的 `android.jar`、build-tools 36 的 `d8`）
+- JDK 21、`zipalign`、`apksigner`（Debian 系可 `apt install openjdk-21-jdk-headless apksigner zipalign`）
+- Python 3（只用标准库）
+
+### 步骤
+
+```bash
+cd desktop-tauri/mobile && npm install && cd ../..
+
+cd android-local
+./fetch-deps.sh        # javac 依赖 jar + 官方底包 → build/jars、base/
+./build-server.sh      # 交叉编译 → ../target/aarch64-linux-android/release/agent2api-server
+./build-apk.sh         # 重建网页/同步/汇编/对齐/签名 → build/Agent2API-LocalGateway-3.7.5-arm64.apk
+```
+
+- `build-apk.sh` 需要签名密钥。默认读
+  `desktop-tauri/mobile/android/keystore.properties`（格式见同目录的
+  `.example`），或用环境变量 `KEYSTORE` / `KS_PASS` / `KEY_ALIAS` / `KEY_PASS`。
+- 在没有 Gradle / aapt2 的宿主（比如 aarch64）上，`build-apk.sh` 会直接修改官方
+  APK 的二进制清单并追加 `classes2.dex` 再签名；工具在 `tools/`：
+  `axml.py`（AXML 读写）、`patch_manifest.py`（插条目）、`build_apk.py`（组包）。
+- 也可走官方 Gradle 路线：`npm run build:apk`（`MainActivity` 里已注册
+  `LocalGatewayPlugin`），但需要先把二进制放到 `jniLibs/arm64-v8a/` 并拷好
+  `assets/ui`。
+
+## 首次使用
+
+1. 安装 APK → 打开 App → 授权通知 → 网关自动启动（通知栏显示运行中）。
+2. 手机浏览器打开 `http://127.0.0.1:3066/`，注册管理员（或使用 API Key）。
+3. 手机端界面底部导航进入「设置 → 本机网关」可看状态、改端口、开局域网访问。
+
+## 注意
+
+- 只有 `arm64-v8a`（64 位 ARM）。
+- 自签名，与官方 APK 签名不同、包名不同，不能互相覆盖安装。
+- App 退出/被系统回收后前台服务可能被厂商省电策略杀掉；需要常驻的话在系统里
+  允许后台高耗电 / 自启动。
+- 本版不走上游的「检查更新」通道（官方包与本包签名不同，无法覆盖安装）。

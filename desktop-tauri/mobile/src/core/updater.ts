@@ -1,6 +1,6 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { apiCall } from './client'
-import { nativePlatform } from './servers'
+import { localGatewayAvailable, nativePlatform } from './servers'
 
 declare const __APP_VERSION__: string
 
@@ -136,9 +136,28 @@ function normalizeUpdateResult(raw: RawCheckResult): MobileUpdateInfo {
   }
 }
 
+/**
+ * 自打包的「完整版」（服务端打进 APK）不走上游的更新通道：官方 APK 与我们的
+ * 签名不同，下载了也装不上（覆盖安装会因签名不一致被系统拒绝），而且官方包
+ * 没有本机网关。这里直接回一个「无更新」的结果。
+ */
+function localBuildUpdateInfo(): MobileUpdateInfo {
+  return {
+    currentVersion: APP_VERSION,
+    latestVersion: null,
+    hasUpdate: false,
+    notes: '',
+    publishedAt: '',
+    pageUrl: resolveUpdatePageUrl(null, { platform: 'android' }),
+    prerelease: false,
+    asset: null,
+  }
+}
+
 export async function getCachedMobileUpdate(
   signal?: AbortSignal,
 ): Promise<MobileUpdateInfo | null> {
+  if (localGatewayAvailable()) return localBuildUpdateInfo()
   const raw = await apiCall<RawCheckResult>(
     `/api/update/status?current=${encodeURIComponent(APP_VERSION)}`,
     { quiet: true, signal },
@@ -148,6 +167,7 @@ export async function getCachedMobileUpdate(
 }
 
 export async function checkMobileUpdate(): Promise<MobileUpdateInfo> {
+  if (localGatewayAvailable()) return localBuildUpdateInfo()
   const raw = await apiCall<RawCheckResult>(
     `/api/update/check?current=${encodeURIComponent(APP_VERSION)}`,
   )
@@ -185,6 +205,7 @@ function updaterPlugin(): ApkUpdaterPlugin | null {
 }
 
 export function canSelfUpdate(): boolean {
+  if (localGatewayAvailable()) return false
   return updaterPlugin() !== null
 }
 

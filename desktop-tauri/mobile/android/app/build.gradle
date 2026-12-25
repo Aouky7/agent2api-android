@@ -49,6 +49,16 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
     }
+
+    // 网关二进制以 jniLibs/arm64-v8a/libagent2api-server.so 的形式进包。
+    // useLegacyPackaging 让系统在安装时把它**解压**到 nativeLibraryDir（0755），
+    // 这样才能被 ProcessBuilder 直接 exec —— Android 10+ 禁止执行 filesDir 里的
+    // 文件（W^X），只有 nativeLibraryDir 下的可执行文件能跑。
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
 }
 
 // release 包缺密钥或密码时，在配置阶段就失败：否则 AGP 会走到打包末尾才报

@@ -60,6 +60,47 @@ export function baseLabel(base: string): string {
   return base.replace(/^http:\/\//, '')
 }
 
+// ── 本机网关（Android 完整版） ────────────────────────────────────
+// 这个构建把 agent2api-server 一起打进 APK，由 GatewayService 在 127.0.0.1
+// 上跑起来。JS 侧只负责把它作为一个“内置服务器”列在最前面；端口可以在
+// 设置里改，改完同步到这里（服务端重启后生效）。
+export const LOCAL_SERVER_ID = 'local'
+const LOCAL_PORT_KEY = 'agent2api.localPort'
+
+export function localGatewayPort(): number {
+  try {
+    const value = Number(localStorage.getItem(LOCAL_PORT_KEY) || '')
+    if (Number.isFinite(value) && value >= 1024 && value <= 65535) return Math.trunc(value)
+  } catch {
+    /* ignore */
+  }
+  return 3066
+}
+
+export function setLocalGatewayPort(port: number): void {
+  try {
+    localStorage.setItem(LOCAL_PORT_KEY, String(Math.trunc(port)))
+  } catch {
+    /* ignore */
+  }
+}
+
+export function localServerBase(): string {
+  return `http://127.0.0.1:${localGatewayPort()}`
+}
+
+export function localGatewayAvailable(): boolean {
+  if (!isPackaged() || nativePlatform() !== 'android') return false
+  const cap = (window as Window & { Capacitor?: { isPluginAvailable?: (n: string) => boolean } })
+    .Capacitor
+  return Boolean(cap?.isPluginAvailable?.('LocalGateway'))
+}
+
+export function localServer(): ServerEntry | null {
+  if (!localGatewayAvailable()) return null
+  return { id: LOCAL_SERVER_ID, name: '本机网关', base: localServerBase() }
+}
+
 function readServers(): ServerEntry[] {
   try {
     const raw = localStorage.getItem(SERVERS_KEY)
@@ -84,14 +125,19 @@ function writeServers(list: ServerEntry[]): void {
 }
 
 export function listServers(): ServerEntry[] {
-  return readServers()
+  const list = readServers()
+  const local = localServer()
+  if (!local) return list
+  // 用户手动加过同一个地址时不再重复列出
+  const rest = list.filter(item => item.id !== LOCAL_SERVER_ID && item.base !== local.base)
+  return [local, ...rest]
 }
 
 export function activeServer(): ServerEntry | null {
   if (!isPackaged()) {
     return { id: 'origin', name: '当前网关', base: location.origin }
   }
-  const list = readServers()
+  const list = listServers()
   let id = ''
   try {
     id = localStorage.getItem(ACTIVE_KEY) || ''
@@ -117,6 +163,8 @@ export function serverIdentity(): string {
 export function saveServer(input: { id?: string; name?: string; base: string }): ServerEntry {
   const base = normalizeBase(input.base)
   if (!base) throw new Error('地址格式不合法，请输入 IP 或域名')
+  const local = localServer()
+  if (local && base === local.base) return local
   const list = readServers()
   const existing = input.id
     ? list.find(item => item.id === input.id)
@@ -142,6 +190,7 @@ export function saveServer(input: { id?: string; name?: string; base: string }):
 }
 
 export function removeServer(id: string): void {
+  if (id === LOCAL_SERVER_ID) return
   const current = activeServerId()
   const list = readServers().filter(item => item.id !== id)
   writeServers(list)

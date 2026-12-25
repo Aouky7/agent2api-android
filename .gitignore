@@ -82,3 +82,15 @@ desktop-tauri/mobile/ios/DerivedData/
 # 提供商插件（独立仓库的本地开发目录，不得进入本仓库历史）
 /agent2api-providers/
 /plugin/
+
+# ── Android 本地网关版（android-local/）────────────────────────
+# 把网关二进制打进的「完整版」APK 的构建产物与签名材料不进仓库。
+# 生成物：
+desktop-tauri/mobile/android/app/src/main/assets/
+desktop-tauri/mobile/android/app/src/main/jniLibs/
+android-local/build/
+# 官方底包（由 android-local/fetch-deps.sh 下载）：
+android-local/base/
+
+# Python 缓存
+__pycache__/

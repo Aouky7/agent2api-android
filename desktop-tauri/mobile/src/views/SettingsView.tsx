@@ -34,6 +34,7 @@ import {
 } from '../ui/components'
 import { GlyphIcon } from '../ui/icons'
 import { PickerSheet, PickerTrigger, type PickerOption } from '../ui/pickers'
+import { LocalGatewaySection } from './LocalGatewaySection'
 
 const THEME_OPTIONS: ReadonlyArray<{ id: ThemeMode; label: string }> = [
   { id: 'system', label: '跟随系统' },
@@ -350,6 +351,8 @@ export function SettingsView() {
           onClick={() => packaged && store.openSheet({ kind: 'servers' })}
         />
       </ListGroup>
+
+      <LocalGatewaySection />
 
       <SectionHeader title='监控与转发' />
       <ListGroup>

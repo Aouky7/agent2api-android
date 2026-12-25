@@ -20,6 +20,10 @@
 
 Agent2API is an **AI routing gateway with Agent client takeover**. It exposes a unified model API for custom AI providers and centralizes account routing, model mapping, gateway keys and request reports. It also manages local Agent clients' connection profiles, including importing, switching and previewing configuration changes.
 
+> **Android 本地网关版（本仓库发行版）**：把 Rust 网关服务端与完整管理面板一起打进 APK，打开 App 即在本机运行（默认 `127.0.0.1:3066`），与官方 App 并存（包名 `com.agent2api.local`，应用名「Agent2API 本地网关」）。安装包见 [Releases](https://github.com/Aouky7/agent2api-android/releases/latest)，实现与重新打包说明见 [android-local/README.md](./android-local/README.md)。
+>
+> 本仓库是上游 [aimod-cc/Agent2API](https://github.com/aimod-cc/Agent2API) 3.7.5 的修改版（fork），沿用 AGPL-3.0 协议。
+
 ## ✨ Key Features
 
 - 🔌 **Unified model APIs** — OpenAI Chat / Responses / Images and Anthropic Messages, with a unified model catalog; Raccoon, Loomy, ModelScope, WorkBuddy and Doubao Work supply image generation, while Raccoon, Loomy, ModelScope and WorkBuddy also support reference-image editing. Both are available as AI assistant tools
