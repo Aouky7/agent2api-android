@@ -240,7 +240,10 @@ export function SettingsView() {
     setUpdateErr('')
     setDlProgress({ received: 0, total: updateInfo.asset?.size || 0, percent: -1 })
     try {
-      await downloadApk(url, p => setDlProgress(p))
+      await downloadApk(url, p => setDlProgress(p), {
+        sha256: updateInfo?.asset?.sha256,
+        size: updateInfo?.asset?.size,
+      })
       setUpdatePhase('downloaded')
       store.toast('新版本安装包下载完成', 'success')
     } catch (err) {
@@ -536,10 +539,10 @@ export function SettingsView() {
                 {updatePhase === 'downloading'
                   ? dlProgress && dlProgress.percent >= 0
                     ? `正在下载安装包 (${dlProgress.percent}%)…`
-                    : '正在连接官网下载安装包…'
+                    : '正在下载安装包…'
                   : gatewayVer
                     ? `网关服务端 v${gatewayVer}`
-                    : '检查官方网站最新客户端版本'}
+                    : '检查本地网关发布库最新版本'}
               </div>
             </div>
           </div>

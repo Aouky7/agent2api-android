@@ -1,9 +1,16 @@
 package com.agent2api.mobile;
 
 import android.Manifest;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.content.SharedPreferences;
+import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -23,6 +30,8 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 public class LocalGatewayPlugin extends Plugin {
 
     private static final int REQUEST_POST_NOTIFICATIONS = 1001;
+    private static final String UPDATE_CHANNEL_ID = "agent2api-update";
+    private static final int UPDATE_NOTIFICATION_ID = 4501;
 
     @Override
     public void load() {
@@ -132,5 +141,46 @@ public class LocalGatewayPlugin extends Plugin {
     public void clearLogs(PluginCall call) {
         GatewayService.clearLogs();
         call.resolve(snapshot());
+    }
+
+    /**
+     * 发现新版本时发一条系统通知（本地网关版的自有更新通道用）。
+     * 同一版本只由 JS 侧通知一次；这里只负责把通知摆到通知栏。
+     */
+    @PluginMethod
+    public void notifyUpdate(PluginCall call) {
+        String title = call.getString("title", "Agent2API 有新版本");
+        String text = call.getString("text", "");
+        try {
+            Context context = getContext();
+            NotificationManager nm =
+                    (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) {
+                if (Build.VERSION.SDK_INT >= 26) {
+                    NotificationChannel channel = new NotificationChannel(UPDATE_CHANNEL_ID,
+                            "应用更新", NotificationManager.IMPORTANCE_DEFAULT);
+                    channel.setDescription("发现新版本时提醒");
+                    nm.createNotificationChannel(channel);
+                }
+                Intent open = new Intent(context, MainActivity.class);
+                open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+                if (Build.VERSION.SDK_INT >= 23) {
+                    flags |= PendingIntent.FLAG_IMMUTABLE;
+                }
+                PendingIntent pi = PendingIntent.getActivity(context, 0, open, flags);
+                Notification notification = new NotificationCompat.Builder(context, UPDATE_CHANNEL_ID)
+                        .setContentTitle(title)
+                        .setContentText(text)
+                        .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                        .setContentIntent(pi)
+                        .setAutoCancel(true)
+                        .build();
+                nm.notify(UPDATE_NOTIFICATION_ID, notification);
+            }
+        } catch (Exception e) {
+            android.util.Log.e("Agent2ApiGateway", "更新通知发送失败", e);
+        }
+        call.resolve();
     }
 }

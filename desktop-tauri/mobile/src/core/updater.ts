@@ -1,5 +1,7 @@
+import { App } from '@capacitor/app'
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { apiCall } from './client'
+import { notifyGatewayUpdate } from './local-gateway'
 import { localGatewayAvailable, nativePlatform } from './servers'
 
 declare const __APP_VERSION__: string
@@ -9,6 +11,24 @@ export const APP_VERSION: string =
 
 const UPDATE_WEBSITE = 'https://agent2api.dev'
 const UPDATE_CDN = 'https://cdn.agent2api.dev'
+
+/* ─── 本地网关版的自有更新通道 ───────────────────────────────────
+ * 自打包版（把网关打进 APK）不从上游更新通道拿包：官方 APK 与我们的签名不同，
+ * 下载了也装不上，而且官方包没有本机网关。自打包版改成读我们自己的发布库
+ * （GitHub Aouky7/agent2api-android）的最新 Release：
+ *   · 发布 tag 形如 v3.7.5-android.2，对应 versionCode = 3*10000+7*100+5+2；
+ *   · 与当前安装包的 versionCode（App.getInfo().build）比大小决定要不要更新；
+ *   · 安装包是 Release 里名为 Agent2API-LocalGateway-*-arm64.apk 的资产，
+ *     sha256 取资产的 digest 字段（没有就退回去读同名 .sha256 资产）。
+ * 结果在 localStorage 缓存 30 分钟，避免每次进页面都打 GitHub API。
+ */
+export const LOCAL_REPO = 'Aouky7/agent2api-android'
+const LOCAL_RELEASES_LATEST = `https://api.github.com/repos/${LOCAL_REPO}/releases/latest`
+const LOCAL_RELEASE_PAGE = `https://github.com/${LOCAL_REPO}/releases`
+const LOCAL_ASSET_PATTERN = /^Agent2API-LocalGateway-.*-arm64\.apk$/i
+const LOCAL_UPDATE_CACHE_KEY = 'agent2api.localUpdate'
+const LOCAL_UPDATE_TTL_MS = 30 * 60 * 1000
+const LOCAL_UPDATE_NOTIFIED_KEY = 'agent2api.localUpdateNotified'
 
 function isAllowedWebsiteDownload(value: string): boolean {
   try {
@@ -35,6 +55,10 @@ export function resolveUpdatePageUrl(
     prerelease?: boolean
   },
 ): string {
+  // 本地网关版：发布页就是本仓库的 GitHub Release，原样保留
+  if (value && value.startsWith(`https://github.com/${LOCAL_REPO}/releases`)) {
+    return value
+  }
   let target: URL
   try {
     const parsed = value ? new URL(value) : new URL(`${UPDATE_WEBSITE}/downloads`)
@@ -65,7 +89,13 @@ export function resolveUpdatePageUrl(
   return target.href
 }
 
-export type MobileUpdateAsset = { name?: string; size?: number; url?: string }
+export type MobileUpdateAsset = {
+  name?: string
+  size?: number
+  url?: string
+  /** 本地网关版：Release 资产附带的 sha256（下载后由原生侧校验） */
+  sha256?: string
+}
 
 export type MobileUpdateInfo = {
   currentVersion: string
@@ -136,28 +166,191 @@ function normalizeUpdateResult(raw: RawCheckResult): MobileUpdateInfo {
   }
 }
 
-/**
- * 自打包的「完整版」（服务端打进 APK）不走上游的更新通道：官方 APK 与我们的
- * 签名不同，下载了也装不上（覆盖安装会因签名不一致被系统拒绝），而且官方包
- * 没有本机网关。这里直接回一个「无更新」的结果。
- */
-function localBuildUpdateInfo(): MobileUpdateInfo {
-  return {
-    currentVersion: APP_VERSION,
-    latestVersion: null,
-    hasUpdate: false,
-    notes: '',
-    publishedAt: '',
-    pageUrl: resolveUpdatePageUrl(null, { platform: 'android' }),
-    prerelease: false,
-    asset: null,
+type LocalReleaseAsset = {
+  name?: string
+  size?: number
+  browser_download_url?: string
+  digest?: string | null
+}
+
+type LocalRelease = {
+  tag_name?: string
+  body?: string | null
+  published_at?: string
+  html_url?: string
+  prerelease?: boolean
+  assets?: LocalReleaseAsset[]
+}
+
+/** 本仓库 Release 资产的下载地址（github.com/<repo>/releases/download/…） */
+export function isLocalReleaseAsset(url: string): boolean {
+  try {
+    const u = new URL(url)
+    return (
+      u.protocol === 'https:' &&
+      u.hostname === 'github.com' &&
+      u.pathname.startsWith(`/${LOCAL_REPO}/releases/download/`) &&
+      !u.search &&
+      !u.hash &&
+      !u.username &&
+      !u.password
+    )
+  } catch {
+    return false
   }
 }
 
+/**
+ * 发布 tag → versionCode：v3.7.5-android.2 → 3*10000 + 7*100 + 5 + 2 = 30707。
+ * 与打包脚本 android-local/tools/build_apk.py 的算法一致。
+ */
+export function releaseTagToCode(tag: string): number | null {
+  const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-android\.(\d+))?$/i.exec(tag.trim())
+  if (!m) return null
+  const base = Number(m[1]) * 10000 + Number(m[2]) * 100 + Number(m[3])
+  const build = m[4] ? Number(m[4]) : 0
+  return base + build
+}
+
+/** 当前安装包的 versionCode（@capacitor/app：Android 上 build 就是 versionCode） */
+async function currentVersionCode(): Promise<number> {
+  try {
+    const info = await App.getInfo()
+    const code = Number(info.build ?? '')
+    return Number.isFinite(code) ? code : 0
+  } catch {
+    return 0
+  }
+}
+
+async function fetchLocalRelease(signal?: AbortSignal): Promise<LocalRelease | null> {
+  const res = await fetch(LOCAL_RELEASES_LATEST, {
+    signal,
+    headers: { Accept: 'application/vnd.github+json' },
+  })
+  if (res.status === 404) return null
+  if (!res.ok) throw new Error(`检查更新失败（GitHub HTTP ${res.status}）`)
+  return (await res.json()) as LocalRelease
+}
+
+async function readAssetSha256(
+  release: LocalRelease,
+  asset: LocalReleaseAsset,
+  signal?: AbortSignal,
+): Promise<string> {
+  let value = String(asset.digest ?? '').replace(/^sha256:/i, '')
+  if (/^[0-9a-f]{64}$/i.test(value)) return value.toLowerCase()
+  // 老接口/旧资产没有 digest：读 Release 里同名的 .sha256 资产
+  const checksum = (release.assets ?? []).find(
+    a => a.name === `${asset.name}.sha256` && a.browser_download_url,
+  )
+  if (checksum?.browser_download_url) {
+    try {
+      const text = await (
+        await fetch(checksum.browser_download_url, { signal })
+      ).text()
+      value = (text.match(/[0-9a-fA-F]{64}/) ?? [''])[0]
+    } catch {
+      value = ''
+    }
+  }
+  return value.toLowerCase()
+}
+
+async function localUpdateFromRelease(
+  release: LocalRelease | null,
+  signal?: AbortSignal,
+): Promise<MobileUpdateInfo> {
+  if (!release || !release.tag_name) {
+    return {
+      currentVersion: APP_VERSION,
+      latestVersion: null,
+      hasUpdate: false,
+      notes: '',
+      publishedAt: '',
+      pageUrl: LOCAL_RELEASE_PAGE,
+      prerelease: false,
+      asset: null,
+    }
+  }
+  const tag = String(release.tag_name)
+  const latestCode = releaseTagToCode(tag)
+  const code = await currentVersionCode()
+  const asset = (release.assets ?? []).find(
+    a =>
+      a.name &&
+      LOCAL_ASSET_PATTERN.test(a.name) &&
+      a.browser_download_url &&
+      isLocalReleaseAsset(a.browser_download_url),
+  )
+  let sha256 = ''
+  if (asset) sha256 = await readAssetSha256(release, asset, signal)
+  const trusted = /^[0-9a-f]{64}$/.test(sha256)
+  const hasUpdate =
+    latestCode !== null && code > 0 ? latestCode > code : null
+  return {
+    currentVersion: APP_VERSION,
+    latestVersion: tag,
+    hasUpdate,
+    notes: String(release.body || ''),
+    publishedAt: String(release.published_at || ''),
+    pageUrl: String(release.html_url || LOCAL_RELEASE_PAGE),
+    prerelease: Boolean(release.prerelease),
+    asset:
+      asset && trusted
+        ? {
+            name: asset.name,
+            size: asset.size,
+            url: asset.browser_download_url,
+            sha256,
+          }
+        : null,
+  }
+}
+
+type LocalUpdateCache = { at?: number; info?: MobileUpdateInfo }
+
+function readLocalUpdateCache(): MobileUpdateInfo | null {
+  try {
+    const raw = localStorage.getItem(LOCAL_UPDATE_CACHE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as LocalUpdateCache
+    if (!parsed?.info || typeof parsed.at !== 'number') return null
+    if (Date.now() - parsed.at > LOCAL_UPDATE_TTL_MS) return null
+    return parsed.info
+  } catch {
+    return null
+  }
+}
+
+function writeLocalUpdateCache(info: MobileUpdateInfo): void {
+  try {
+    localStorage.setItem(
+      LOCAL_UPDATE_CACHE_KEY,
+      JSON.stringify({ at: Date.now(), info } as LocalUpdateCache),
+    )
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * 本地网关版的更新检查带着 30 分钟缓存；需要强制刷新时用 checkMobileUpdate()。
+ */
 export async function getCachedMobileUpdate(
   signal?: AbortSignal,
 ): Promise<MobileUpdateInfo | null> {
-  if (localGatewayAvailable()) return localBuildUpdateInfo()
+  if (localGatewayAvailable()) {
+    const cached = readLocalUpdateCache()
+    if (cached) return cached
+    try {
+      const info = await localUpdateFromRelease(await fetchLocalRelease(signal), signal)
+      writeLocalUpdateCache(info)
+      return info
+    } catch {
+      return null
+    }
+  }
   const raw = await apiCall<RawCheckResult>(
     `/api/update/status?current=${encodeURIComponent(APP_VERSION)}`,
     { quiet: true, signal },
@@ -167,7 +360,11 @@ export async function getCachedMobileUpdate(
 }
 
 export async function checkMobileUpdate(): Promise<MobileUpdateInfo> {
-  if (localGatewayAvailable()) return localBuildUpdateInfo()
+  if (localGatewayAvailable()) {
+    const info = await localUpdateFromRelease(await fetchLocalRelease())
+    writeLocalUpdateCache(info)
+    return info
+  }
   const raw = await apiCall<RawCheckResult>(
     `/api/update/check?current=${encodeURIComponent(APP_VERSION)}`,
   )
@@ -175,6 +372,25 @@ export async function checkMobileUpdate(): Promise<MobileUpdateInfo> {
     throw new Error('更新通道已变化，请再次点击检查')
   }
   return normalizeUpdateResult(raw)
+}
+
+/**
+ * 本地网关版发现新版本时弹一条系统通知。同一个版本号只通知一次
+ * （记在 localStorage），避免每次检查都重复打扰。
+ */
+export function maybeNotifyLocalUpdate(info: MobileUpdateInfo | null): void {
+  if (!info || info.hasUpdate !== true || !info.latestVersion) return
+  if (!localGatewayAvailable()) return
+  try {
+    if (localStorage.getItem(LOCAL_UPDATE_NOTIFIED_KEY) === info.latestVersion) return
+    localStorage.setItem(LOCAL_UPDATE_NOTIFIED_KEY, info.latestVersion)
+  } catch {
+    /* ignore */
+  }
+  void notifyGatewayUpdate(
+    'Agent2API 本地网关有新版本',
+    `发现 ${info.latestVersion}，点开「设置 → 应用更新」可下载安装`,
+  )
 }
 
 export const checkApkUpdate = checkMobileUpdate
@@ -198,14 +414,19 @@ type ApkUpdaterPlugin = {
 }
 
 const ApkUpdater = registerPlugin<ApkUpdaterPlugin>('ApkUpdater')
+/** 本地网关版专用的下载/安装插件：允许从本仓库的 GitHub Release 下载安装包 */
+const LocalApkUpdater = registerPlugin<ApkUpdaterPlugin>('LocalApkUpdater')
 
 function updaterPlugin(): ApkUpdaterPlugin | null {
-  if (nativePlatform() !== 'android' || !Capacitor.isPluginAvailable('ApkUpdater')) return null
+  if (nativePlatform() !== 'android') return null
+  if (localGatewayAvailable() && Capacitor.isPluginAvailable('LocalApkUpdater')) {
+    return LocalApkUpdater
+  }
+  if (!Capacitor.isPluginAvailable('ApkUpdater')) return null
   return ApkUpdater
 }
 
 export function canSelfUpdate(): boolean {
-  if (localGatewayAvailable()) return false
   return updaterPlugin() !== null
 }
 
@@ -224,6 +445,7 @@ export async function hasDownloadedApk(): Promise<{ exists: boolean; size: numbe
 export async function downloadApk(
   url: string,
   onProgress?: (progress: DownloadProgress) => void,
+  integrity?: { sha256?: string; size?: number },
 ): Promise<{ path: string; size: number }> {
   const api = updaterPlugin()
   if (!api) {
@@ -233,21 +455,32 @@ export async function downloadApk(
         : '当前运行在网页端，刷新页面即可获取最新界面',
     )
   }
-  if (!isAllowedWebsiteDownload(url)) {
-    throw new Error('更新包必须来自官网可信地址')
-  }
-  const plan = await apiCall<{ url: string; sha256: string; size: number }>(
-    '/api/update/download-plan',
-    { method: 'POST', body: { url } },
-  )
-  if (
-    plan.url !== url ||
-    !isAllowedWebsiteDownload(plan.url) ||
-    !/^[0-9a-fA-F]{64}$/.test(plan.sha256 || '') ||
-    !Number.isSafeInteger(plan.size) ||
-    plan.size <= 0
-  ) {
-    throw new Error('安装包校验摘要无效，已中止下载')
+  let plan: { url: string; sha256: string; size: number }
+  if (isLocalReleaseAsset(url)) {
+    // 自打包版：安装包来自本仓库的 GitHub Release，校验值随 Release 资产给出
+    const sha = (integrity?.sha256 || '').toLowerCase()
+    const size = Number(integrity?.size || 0)
+    if (!/^[0-9a-f]{64}$/.test(sha) || !Number.isSafeInteger(size) || size <= 0) {
+      throw new Error('安装包校验摘要无效，已中止下载')
+    }
+    plan = { url, sha256: sha, size }
+  } else {
+    if (!isAllowedWebsiteDownload(url)) {
+      throw new Error('更新包必须来自官网可信地址')
+    }
+    plan = await apiCall<{ url: string; sha256: string; size: number }>(
+      '/api/update/download-plan',
+      { method: 'POST', body: { url } },
+    )
+    if (
+      plan.url !== url ||
+      !isAllowedWebsiteDownload(plan.url) ||
+      !/^[0-9a-fA-F]{64}$/.test(plan.sha256 || '') ||
+      !Number.isSafeInteger(plan.size) ||
+      plan.size <= 0
+    ) {
+      throw new Error('安装包校验摘要无效，已中止下载')
+    }
   }
 
   let handle: PluginListenerHandle | null = null

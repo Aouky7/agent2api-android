@@ -50,9 +50,13 @@ MainActivity（官方 dex）
 
 - `desktop-tauri/mobile/android/app/src/main/java/com/agent2api/mobile/GatewayService.java`
 - `desktop-tauri/mobile/android/app/src/main/java/com/agent2api/mobile/LocalGatewayPlugin.java`
+- `desktop-tauri/mobile/android/app/src/main/java/com/agent2api/mobile/LocalApkUpdaterPlugin.java`
+  （自有更新通道的下载/安装插件，允许 GitHub Release 资产）
+- `desktop-tauri/mobile/android/app/src/main/java/com/agent2api/mobile/LocalReleaseConnection.java`
 - `desktop-tauri/mobile/android/app/src/main/java/com/agent2api/mobile/BootReceiver.java`
 - `desktop-tauri/mobile/src/core/local-gateway.ts`
 - `desktop-tauri/mobile/src/views/LocalGatewaySection.tsx`
+- `desktop-tauri/mobile/src/ui/UpdateBanner.tsx`
 - `android-local/`（本目录：离线打包工具）
 
 修改：
@@ -61,7 +65,8 @@ MainActivity（官方 dex）
 - `desktop-tauri/mobile/android/app/src/main/AndroidManifest.xml`（service / receiver / 权限）
 - `desktop-tauri/mobile/android/app/src/main/java/.../MainActivity.java`（Gradle 路线注册插件）
 - `desktop-tauri/mobile/src/core/servers.ts`（内置「本机网关」服务器）
-- `desktop-tauri/mobile/src/core/updater.ts`（本地版不走上游更新通道）
+- `desktop-tauri/mobile/src/core/updater.ts`（自有更新通道：读本仓库 Release，
+  按 versionCode 判断新旧；下载走 `LocalApkUpdater`）
 - `desktop-tauri/mobile/src/views/SettingsView.tsx`（挂载「本机网关」区块）
 - `desktop-tauri/src-tauri/server/src/server/core/...`（9 处 `use super::super` 改为
   `crate::...` 绝对路径）——修 Android 目标交叉编译时的模块解析错误
@@ -74,6 +79,41 @@ MainActivity（官方 dex）
 | 定时任务插件（QuickJS 脚本） | ✅ 可用（rquickjs 进程内） |
 | 本地用量采集（WASM） | ⚠️ 引擎可用，但 Android 沙箱读不到其它 App 数据 |
 | 脚本插件（Bun 宿主 JS） | ❌ Bun 没有 Android 版本，报「Bun 暂无适用于当前系统与处理器的运行时」 |
+
+---
+
+## App 自更新通道（本仓库 GitHub Releases）
+
+本地网关版**不走上游更新通道**（官方 APK 与本包签名不同，装了也会被系统拒绝），
+改成读本仓库的最新 Release：
+
+1. 发布 tag 形如 `v3.7.5-android.2`；`build-apk.sh` 带 `RELEASE_TAG` 时会写进 APK：
+   `versionName = 3.7.5-android.2`，`versionCode = 3*10000 + 7*100 + 5 + 2 = 30707`。
+2. App 启动时、回到前台时以及每 15 分钟，读
+   `https://api.github.com/repos/Aouky7/agent2api-android/releases/latest`；
+   把 release tag 按同样算法换算成 versionCode，与当前安装包的 versionCode
+   （`App.getInfo().build`）比较 → `hasUpdate`。结果缓存 30 分钟。
+3. 有新版本：顶部显示「发现新版本 vX → 去更新」横幅、设置页「应用更新」出现
+   「立即更新」，并发一条系统通知（同一版本只通知一次）。
+4. 「立即更新」→ `LocalApkUpdater` 插件从 Release 资产下载
+   `Agent2API-LocalGateway-*-arm64.apk`（sha256 用资产自带的 digest 校验），
+   再交给系统安装器覆盖安装（同包名同签名，数据不变）。
+
+发布新版本（维护者步骤）：
+
+```bash
+cd android-local
+RELEASE_TAG=v3.7.5-android.2 ./build-apk.sh
+cd ..
+git commit -am "release: v3.7.5-android.2"
+git tag -a v3.7.5-android.2 -m "v3.7.5-android.2"
+git push origin main --tags
+gh release create v3.7.5-android.2 android-local/build/Agent2API-LocalGateway-3.7.5-arm64.apk \
+  android-local/build/Agent2API-LocalGateway-3.7.5-arm64.apk.sha256
+```
+
+App 巡检到该 Release（tag 换算的 versionCode 大于当前安装包）后就会提示更新。
+注意：第一次装「带自更新通道」的版本仍需手动安装一次；之后才走自动提示。
 
 ---
 

@@ -25,7 +25,7 @@ import {
   setNetworkHandlers,
   syncNetworkTarget,
 } from './network'
-import { getCachedMobileUpdate, type MobileUpdateInfo } from './updater'
+import { getCachedMobileUpdate, maybeNotifyLocalUpdate, type MobileUpdateInfo } from './updater'
 import {
   activeServer,
   isPackaged,
@@ -270,6 +270,7 @@ export const store = {
 
   setMobileUpdate(mobileUpdate: MobileUpdateInfo | null): void {
     patchState({ mobileUpdate })
+    maybeNotifyLocalUpdate(mobileUpdate)
   },
 
   getKeysMutationSeq(): number {
@@ -474,6 +475,7 @@ export const store = {
           .then(info => {
             if (serverIdentity() !== identity || controller.signal.aborted || !info) return
             patchState({ mobileUpdate: info })
+            maybeNotifyLocalUpdate(info)
           })
           .catch(() => {})
       }

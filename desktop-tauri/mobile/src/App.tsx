@@ -1,7 +1,9 @@
 import { useEffect } from 'react'
+import { getCachedMobileUpdate } from './core/updater'
 import { store, useStore } from './core/store'
 import { ConnectionBanner } from './ui/ConnectionBanner'
 import { NavigationDock, ToastHost } from './ui/components'
+import { UpdateBanner } from './ui/UpdateBanner'
 import { AccountDetailSheet } from './views/AccountSheets'
 import { AddAccountSheet } from './views/CheckinAndAddSheets'
 import { AccountsView } from './views/AccountsView'
@@ -87,6 +89,30 @@ export function App() {
     }
   }, [server?.base])
 
+  // 本地网关版：定期（及回到前台时）看一眼自己的发布库有没有新版本。
+  // getCachedMobileUpdate 自带 30 分钟本地缓存，不会每次都打 GitHub API。
+  useEffect(() => {
+    if (!packaged || !server?.base) return
+    let cancelled = false
+    const tick = () => {
+      void getCachedMobileUpdate()
+        .then(info => {
+          if (!cancelled && info) store.setMobileUpdate(info)
+        })
+        .catch(() => {})
+    }
+    const timer = window.setInterval(tick, 15 * 60 * 1000)
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') tick()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [packaged, server?.base])
+
   useEffect(() => {
     const cap = (
       window as Window & {
@@ -153,6 +179,7 @@ export function App() {
       {tab === 'keys' ? <KeysView /> : null}
       {tab === 'chat' ? <ChatView /> : null}
       {tab === 'settings' ? <SettingsView /> : null}
+      <UpdateBanner />
       <ConnectionBanner />
       <MobileClaimVerificationNotice />
       <MobileTaskCaptchaNotice />

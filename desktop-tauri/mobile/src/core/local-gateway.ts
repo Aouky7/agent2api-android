@@ -24,6 +24,8 @@ type LocalGatewayPlugin = {
     autostart?: boolean
   }): Promise<GatewayStatus>
   clearLogs(): Promise<GatewayStatus>
+  /** 发现新版本时发一条系统通知（同一版本由调用方去重） */
+  notifyUpdate(options: { title?: string; text?: string }): Promise<void>
 }
 
 const LocalGateway = registerPlugin<LocalGatewayPlugin>('LocalGateway')
@@ -70,4 +72,14 @@ export async function clearGatewayLogs(): Promise<GatewayStatus | null> {
   const api = gatewayPlugin()
   if (!api) return null
   return api.clearLogs()
+}
+
+export async function notifyGatewayUpdate(title: string, text: string): Promise<void> {
+  const api = gatewayPlugin()
+  if (!api) return
+  try {
+    await api.notifyUpdate({ title, text })
+  } catch {
+    /* 通知失败不影响更新检查 */
+  }
 }

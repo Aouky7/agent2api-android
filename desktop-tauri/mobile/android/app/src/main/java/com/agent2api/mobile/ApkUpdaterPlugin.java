@@ -92,8 +92,8 @@ public class ApkUpdaterPlugin extends Plugin {
             return;
         }
         try {
-            if (!ApkUpdateConnection.isWebsiteAsset(new URL(url))) {
-                call.reject("更新包只能从 Agent2API 官网下载");
+            if (!ApkUpdateConnection.isTrustedAsset(new URL(url))) {
+                call.reject("更新包只能从 Agent2API 官网或本项目的发布库下载");
                 return;
             }
         } catch (Exception error) {

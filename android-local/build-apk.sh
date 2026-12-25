@@ -14,6 +14,9 @@
 #      或 desktop-tauri/mobile/android/keystore.properties（见其 .example）
 #
 # 用法：./build-apk.sh [输出 APK 路径]
+#       RELEASE_TAG=v3.7.5-android.2 ./build-apk.sh
+#       （带 RELEASE_TAG 时 versionCode = major*10000+minor*100+patch+构建号、
+#          versionName = tag 去掉 v；App 的自有更新通道按这个 versionCode 判断新旧）
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -60,7 +63,8 @@ JAVA_SRC=$MAIN/java/com/agent2api/mobile
   "$HERE/tools/stub/com/agent2api/mobile/MainActivity.java"
 CP="$BUILD/stub:$ANDROID_JAR:$(ls "$JARS"/*.jar | tr '\n' ':')"
 "$JAVA" -nowarn -d "$BUILD/classes" -cp "$CP" \
-  "$JAVA_SRC/GatewayService.java" "$JAVA_SRC/LocalGatewayPlugin.java" "$JAVA_SRC/BootReceiver.java"
+  "$JAVA_SRC/GatewayService.java" "$JAVA_SRC/LocalGatewayPlugin.java" "$JAVA_SRC/BootReceiver.java" \
+  "$JAVA_SRC/LocalApkUpdaterPlugin.java" "$JAVA_SRC/LocalReleaseConnection.java"
 "$D8" --release --min-api 24 --lib "$ANDROID_JAR" --output "$BUILD/dex" \
   $(find "$BUILD/classes" -name '*.class')
 

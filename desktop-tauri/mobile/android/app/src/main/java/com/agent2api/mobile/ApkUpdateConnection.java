@@ -7,6 +7,13 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 final class ApkUpdateConnection {
+    /**
+     * 本地网关版的自有发布库：更新包来自 Aouky7/agent2api-android 的 GitHub Release。
+     * 资产链接形如 https://github.com/<repo>/releases/download/<tag>/<file>.apk
+     */
+    private static final String LOCAL_RELEASE_PREFIX =
+        "/Aouky7/agent2api-android/releases/download/";
+
     static boolean isWebsiteAsset(URL url) {
         if (!"https".equals(url.getProtocol())
             || (url.getPort() != -1 && url.getPort() != 443)
@@ -20,12 +27,44 @@ final class ApkUpdateConnection {
         return false;
     }
 
+    static boolean isLocalReleaseAsset(URL url) {
+        if (!"https".equals(url.getProtocol())
+            || (url.getPort() != -1 && url.getPort() != 443)
+            || url.getUserInfo() != null || url.getQuery() != null || url.getRef() != null) {
+            return false;
+        }
+        return "github.com".equalsIgnoreCase(url.getHost())
+            && url.getPath().startsWith(LOCAL_RELEASE_PREFIX);
+    }
+
+    /** 起始地址只允许官网或本仓库的 Release 资产 */
+    static boolean isTrustedAsset(URL url) {
+        return isWebsiteAsset(url) || isLocalReleaseAsset(url);
+    }
+
+    /**
+     * 重定向目标：官网 CDN，或 GitHub 的发布资产主机。
+     * GitHub 在 302 后会跳到 release-assets.githubusercontent.com / objects.githubusercontent.com，
+     * 且带一次性签名查询参数（所以这里不再要求无 query）。
+     */
+    static boolean isTrustedRedirect(URL url) {
+        if (!"https".equals(url.getProtocol()) || url.getUserInfo() != null) return false;
+        String host = url.getHost();
+        if ("agent2api.dev".equalsIgnoreCase(host) || "cdn.agent2api.dev".equalsIgnoreCase(host)) {
+            return isWebsiteAsset(url);
+        }
+        if ("github.com".equalsIgnoreCase(host)) {
+            return url.getPath().startsWith(LOCAL_RELEASE_PREFIX);
+        }
+        return host.toLowerCase(java.util.Locale.ROOT).endsWith(".githubusercontent.com");
+    }
+
     static HttpURLConnection open(String startUrl, long deadline,
         AtomicBoolean cancelled, Set<HttpURLConnection> connections) throws Exception {
         URL target = new URL(startUrl);
+        if (!isTrustedAsset(target)) throw new Exception("更新包只能从 Agent2API 官网或本项目的发布库下载");
         for (int hop = 0; hop < 5; hop++) {
             if (cancelled.get() || Thread.currentThread().isInterrupted()) throw new Exception("已取消下载");
-            if (!isWebsiteAsset(target)) throw new Exception("更新包只能从 Agent2API 官网下载");
             HttpURLConnection connection = (HttpURLConnection) target.openConnection();
             connections.add(connection);
             try {
@@ -41,6 +80,9 @@ final class ApkUpdateConnection {
                     String location = connection.getHeaderField("Location");
                     if (location == null || location.isEmpty()) throw new Exception("重定向缺少 Location");
                     target = new URL(target, location);
+                    if (!isTrustedRedirect(target)) {
+                        throw new Exception("更新包重定向到了不可信的地址");
+                    }
                     close(connection, connections);
                     continue;
                 }

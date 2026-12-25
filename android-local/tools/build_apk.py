@@ -15,6 +15,7 @@
 """
 import argparse
 import os
+import re
 import sys
 import zipfile
 
@@ -36,6 +37,10 @@ PLUGINS_JSON = '''[
 \t{
 \t\t"pkg": "local-gateway",
 \t\t"classpath": "com.agent2api.mobile.LocalGatewayPlugin"
+\t},
+\t{
+\t\t"pkg": "local-apk-updater",
+\t\t"classpath": "com.agent2api.mobile.LocalApkUpdaterPlugin"
 \t}
 ]
 '''
@@ -55,7 +60,21 @@ SKIP_EXACT = {
 OLD_ID = 'com.agent2api.mobile'
 NEW_ID = 'com.agent2api.local'
 NEW_LABEL = 'Agent2API 本地网关'
-VERSION_CODE = 30706  # 官方 3.7.5 是 30705；比它大，覆盖安装才是升级
+DEFAULT_VERSION_CODE = 30706  # 官方 3.7.5 是 30705；比它大，覆盖安装才是升级
+
+
+def parse_release_tag(tag):
+    """v3.7.5-android.2 → (30707, '3.7.5-android.2')。
+
+    版本号算法要与移动端 src/core/updater.ts 的 releaseTagToCode 保持一致：
+    major*10000 + minor*100 + patch + android 构建号。
+    """
+    m = re.match(r'^v?(\d+)\.(\d+)\.(\d+)(?:-android\.(\d+))?$', tag.strip(), re.I)
+    if not m:
+        raise SystemExit('RELEASE_TAG 格式不正确（应形如 v3.7.5-android.2）: %r' % tag)
+    base = int(m.group(1)) * 10000 + int(m.group(2)) * 100 + int(m.group(3))
+    build = int(m.group(4)) if m.group(4) else 0
+    return base + build, tag.strip().lstrip('vV')
 
 
 def add_tree(zf, base, arc_prefix):
@@ -69,7 +88,7 @@ def add_tree(zf, base, arc_prefix):
     return n
 
 
-def rewrite_package(root):
+def rewrite_package(root, version_code=DEFAULT_VERSION_CODE, version_name=None):
     """改成独立 applicationId，和官方壳（com.agent2api.mobile）并存。
 
     类名仍是 com.agent2api.mobile.*（dex 里就是这些类），但 applicationId
@@ -86,7 +105,11 @@ def rewrite_package(root):
         if node.kind == 'start':
             for a in node.attrs:
                 if node.name == 'manifest' and a.ns and a.name == 'versionCode':
-                    a.data = VERSION_CODE
+                    a.data = version_code
+                    continue
+                if node.name == 'manifest' and a.ns and a.name == 'versionName':
+                    a.dtype = 3
+                    a.data = a.raw = version_name
                     continue
                 if a.ns and a.name == 'label' and node.name in ('application', 'activity'):
                     # 应用名改成字面量：资源表里的 app_name 属于共享资源，改不了
@@ -118,7 +141,22 @@ def main():
     ap.add_argument('--jni', default=None,
                     help='网关二进制，默认 <mobile>/android/app/src/main/jniLibs/arm64-v8a/libagent2api-server.so')
     ap.add_argument('--out', default=os.path.join(REPO, 'android-local', 'build', 'unsigned.apk'))
+    ap.add_argument('--version-code', type=int, default=None,
+                    help='覆盖 versionCode（默认取 RELEASE_TAG 换算，否则 30706）')
+    ap.add_argument('--version-name', default=None, help='覆盖 versionName（默认取 RELEASE_TAG）')
     args = ap.parse_args()
+
+    version_code = args.version_code
+    version_name = args.version_name
+    release_tag = os.environ.get('RELEASE_TAG', '').strip()
+    if release_tag:
+        derived_code, derived_name = parse_release_tag(release_tag)
+        if version_code is None:
+            version_code = derived_code
+        if not version_name:
+            version_name = derived_name
+    if version_code is None:
+        version_code = DEFAULT_VERSION_CODE
 
     android_dir = os.path.join(args.mobile, 'android')
     main_dir = os.path.join(android_dir, 'app', 'src', 'main')
@@ -133,7 +171,7 @@ def main():
     orig = zipfile.ZipFile(args.base_apk)
     manifest = axml.parse_axml(orig.read('AndroidManifest.xml'))
     patch_manifest.apply(manifest[0])
-    rewrite_package(manifest[0])
+    rewrite_package(manifest[0], version_code, version_name)
     manifest_bin = axml.serialize_axml(manifest[0])
 
     os.makedirs(os.path.dirname(args.out) or '.', exist_ok=True)
