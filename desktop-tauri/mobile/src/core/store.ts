@@ -37,7 +37,7 @@ import {
   type ServerEntry,
 } from './servers'
 
-export type TabId = 'dashboard' | 'checkin' | 'scheduled' | 'accounts' | 'chat' | 'models' | 'routing' | 'keys' | 'settings'
+export type TabId = 'dashboard' | 'checkin' | 'scheduled' | 'accounts' | 'chat' | 'models' | 'routing' | 'keys' | 'plugins' | 'settings'
 export type ThemeMode = 'system' | 'light' | 'dark'
 
 export const DEFAULT_NAV_TABS: readonly TabId[] = ['dashboard', 'checkin', 'accounts', 'chat', 'settings']
@@ -50,6 +50,7 @@ export const ALL_TAB_IDS: readonly TabId[] = [
   'models',
   'routing',
   'keys',
+  'plugins',
   'settings',
 ]
 export const MAX_NAV_TABS = 6

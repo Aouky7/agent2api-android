@@ -108,6 +108,7 @@ export const TAB_CATALOG: ReadonlyArray<TabMeta> = [
   { id: 'models', label: '模型', subtitle: '模型启停、在线测试与别名映射', icon: 'cube' },
   { id: 'routing', label: '路由', subtitle: '调度顺序、策略与超时参数', icon: 'route' },
   { id: 'keys', label: 'Key', subtitle: '管理客户端接入密钥与权限范围', icon: 'key' },
+  { id: 'plugins', label: '插件', subtitle: '安装、启停与更新插件', icon: 'plug' },
   { id: 'settings', label: '设置', subtitle: '外观、导航与系统工具', icon: 'settings', required: true },
 ]
 

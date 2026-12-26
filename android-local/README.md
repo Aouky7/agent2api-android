@@ -248,6 +248,54 @@ App 的「总览」从简版仪表盘升级为**移动端的 Web「统计报表�
 
 ---
 
+## 插件页：安装 / 启停 / 更新（v3.7.5-android.9 起）
+
+App 新增「插件」页（默认收在 设置 → 更多功能，可自定义到底部导航），把 Web 的插件管理
+搬到手机上。网关侧不新增接口，全部复用 `/api/plugins*`、`/api/task-plugins*`、
+`/api/local-collectors*`，因此桌面端与 App 看到的是同一份插件状态。
+
+顶部状态条：插件宿主是否运行、已安装数量、可更新数量、目标平台
+（`aarch64-linux-android`）。分段（可横向滑动）：
+
+| 分段 | 内容 |
+| --- | --- |
+| 已安装 | 提供商插件 + 定时任务插件 + 用量采集插件，卡片带启用开关 |
+| 可更新 | 三类插件的可更新项，逐项更新 / 全部更新 / 检查更新 |
+| 提供商 | 只列提供商插件（WASM） |
+| 定时任务 | 已装定时任务插件 + 商店里的定时任务插件 |
+| 用量采集 | 已装采集插件 + 商店项；Android 沙箱读不到其它 App 数据，页内有提示 |
+| 商店 | 官方目录 + 社区（Agent2API 社区）+ 自定义源，按来源筛选 |
+
+详情 Sheet（点卡片）：描述、版本、来源、签名、安装时间、主页、**提供商逐个启停**、
+已声明的联网域名与沙箱能力、**账号来源访问授权**（`/api/plugins/permissions?pack=`，
+授权/撤销走 PATCH，带 caller/declaration 摘要；插件更新或声明变化后授权自动失效），
+以及 更新 / 重载 / 卸载（卸载走二次确认）。
+
+安装（右上角 `+`）两种方式：
+
+1. **本地文件**——`.zip` 先 `POST /api/plugins/install?preview=true` 解析预览（名称、版本、
+   签名、域名、能力），确认后带 `expected_id/version/sha256` 上传安装；`.js/.mjs/.txt`
+   走 `/api/task-plugins/parse` 解析预览，确认后 `/api/task-plugins/import` 导入。
+2. **在线地址**——GitHub 仓库地址走 `/api/plugins/third-party/prepare` + `confirm`
+   （社区 / 自定义源同一条链路）；`.json` 地址当作插件源目录，走 `POST /api/plugins/sources`
+   添加为自定义源。
+
+安装 / 更新后的长任务用 `GET /api/plugins/progress` 轮询（与 Web 同一个操作记录，
+15 分钟上限），进度条显示下载百分比，失败或宿主报错以 toast 呈现。
+
+插件更新设置（页脚按钮）：自动检查、检查间隔（15 分钟 ~ 24 小时）、自动更新、
+正式版 / beta 通道；改动即 `PATCH /api/plugins/settings` 保存。
+
+**Bun 脚本插件不提供入口**：Bun 没有 Android 版本，App 里直接隐藏这一类（服务端
+`scripts` 状态为不可用时也不显示），其余三类插件与 Web 同权。
+
+实现文件：`mobile/src/core/api-plugins.ts`（类型与全部接口）、
+`mobile/src/views/PluginsView.tsx`（页面与分段）、
+`mobile/src/views/plugins/PluginSheets.tsx`（详情 / 安装 / 设置 / 确认 Sheet）、
+`mobile/src/ui/flclash-plugins.css`（样式，浅色 / 深色两套）。
+
+---
+
 ## 后台运行与保活
 
 设置页「本机网关 → 后台运行」提供一页式保活设置（界面参考 GGGateway 的后台运行页）：

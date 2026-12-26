@@ -14,6 +14,7 @@ import { DashboardView } from './views/DashboardView'
 import { KeyEditorSheet, ModelMappingSheet, ModelTestSheet } from './views/ForwardingSheets'
 import { KeysView } from './views/KeysView'
 import { ModelsView } from './views/ModelsView'
+import { PluginsView } from './views/PluginsView'
 import { NavCustomizerSheet } from './views/NavCustomizerSheet'
 import { BackgroundRunSheet } from './views/BackgroundRunSheet'
 import { AppearanceSheet } from './views/AppearanceSheet'
@@ -192,6 +193,7 @@ export function App() {
       {tab === 'models' ? <ModelsView /> : null}
       {tab === 'routing' ? <RoutingView /> : null}
       {tab === 'keys' ? <KeysView /> : null}
+      {tab === 'plugins' ? <PluginsView /> : null}
       {tab === 'chat' ? <ChatView /> : null}
       {tab === 'settings' ? <SettingsView /> : null}
       <UpdateBanner />
