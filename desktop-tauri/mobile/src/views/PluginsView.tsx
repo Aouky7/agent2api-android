@@ -26,6 +26,7 @@ import {
   type PluginsInstalledPayload,
   type PluginsStorePayload,
   type TaskPlugin,
+  type TaskPluginStoreItem,
   type TaskPluginsPayload,
   type ThirdPartyPrepareResult,
 } from '../core/api-plugins'
@@ -41,13 +42,19 @@ import {
   PluginInstallSheet,
   PluginPackDetailSheet,
   PluginSettingsSheet,
+  StoreItemDetailSheet,
   TaskPluginDetailSheet,
   pluginIcon,
   sourceLabel,
   type BusyState,
+  type StoreItemDetail,
 } from './plugins/PluginSheets'
 
 type Rail = 'installed' | 'updatable' | 'providers' | 'scheduled' | 'collectors' | 'store'
+type StoreDetailState =
+  | { kind: 'store'; item: PluginStoreItem }
+  | { kind: 'task'; item: TaskPluginStoreItem }
+  | { kind: 'collector'; item: PluginStoreItem }
 type StoreFilter = 'all' | 'official' | 'community' | 'custom'
 
 const RAILS: ReadonlyArray<{ id: Rail; label: string }> = [
@@ -108,6 +115,7 @@ export function PluginsView() {
   const [reloadTick, setReloadTick] = useState(0)
   const [busy, setBusy] = useState<BusyState>(null)
   const [detail, setDetail] = useState<{ kind: 'pack' | 'task' | 'collector'; id: string } | null>(null)
+  const [storeDetail, setStoreDetail] = useState<StoreDetailState | null>(null)
   const [installOpen, setInstallOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [confirm, setConfirm] = useState<{
@@ -469,8 +477,79 @@ export function PluginsView() {
   const detailPack = detail?.kind === 'pack' ? packs.find(pack => pack.id === detail.id) || null : null
   const detailTask = detail?.kind === 'task' ? taskPlugins.find(plugin => plugin.id === detail.id) || null : null
   const detailCollector = detail?.kind === 'collector'
-    ? collectorPacks.find(pack => pack.id === detail.id) || null
+    ? collectorPacks.find(pack => pack.id === detail.id || pack.packId === detail.id) || null
     : null
+
+  /** 商店卡片详情：统一成一套字段，安装与「查看已安装详情」按来源分派。 */
+  const storeDetailView = (() => {
+    if (!storeDetail) return null
+    const rawItem = storeDetail.item
+    const raw = rawItem as unknown as Record<string, unknown>
+    const kind = storeDetail.kind
+    const category = kind === 'task'
+      ? 'scheduled_task'
+      : kind === 'collector'
+        ? 'local_collector'
+        : (rawItem as PluginStoreItem).category
+    const detail: StoreItemDetail = {
+      id: rawItem.id,
+      name: rawItem.name,
+      version: rawItem.version,
+      description: rawItem.description,
+      icon: rawItem.icon,
+      category,
+      sourceKind: rawItem.sourceKind,
+      sourceName: rawItem.sourceName,
+      homepage: (raw.homepage as string | null) || null,
+      repository: (raw.repository as string | null) || null,
+      page: (raw.page as string | null) || null,
+      notes: (raw.notes as string | null) || null,
+      origins: raw.origins as string[] | undefined,
+      requires: raw.requires as string[] | undefined,
+      domains: raw.domains as string[] | undefined,
+      downloads: (raw.downloads as number | null | undefined) ?? null,
+      stars: (raw.stars as number | null | undefined) ?? null,
+      requireSigned: Boolean(raw.requireSigned),
+      prerelease: Boolean(raw.prerelease),
+      reason: (raw.reason as string | null) || null,
+      error: raw.error === true,
+      providers: raw.providers as StoreItemDetail['providers'],
+      publishedAt: (raw.publishedAt as string | null) || null,
+    }
+    const installed = kind === 'task'
+      ? installedTaskIds.has(rawItem.id)
+      : kind === 'collector'
+        ? installedCollectorIds.has(rawItem.id)
+        : isInstalledStoreItem(rawItem as PluginStoreItem)
+    const onOpenInstalled = installed
+      ? () => {
+          setStoreDetail(null)
+          if (category === 'scheduled_task') setDetail({ kind: 'task', id: rawItem.id })
+          else if (category === 'local_collector') setDetail({ kind: 'collector', id: rawItem.id })
+          else setDetail({ kind: 'pack', id: rawItem.id })
+        }
+      : undefined
+    const onInstall = () => {
+      if (kind === 'task') {
+        void withBusy(t('正在安装…'), async () => {
+          await installTaskPluginFromStore(rawItem.id)
+          store.toast(t('定时任务插件已安装'), 'success')
+          refreshAll()
+        })
+        return
+      }
+      if (kind === 'collector') {
+        void withBusy(t('正在安装…'), async () => {
+          await installCollectorFromStore(rawItem.id)
+          store.toast(t('用量采集插件已安装'), 'success')
+          refreshAll()
+        })
+        return
+      }
+      installStoreItem(rawItem as PluginStoreItem)
+    }
+    return { detail, installed, onInstall, onOpenInstalled }
+  })()
 
   /* ─── 渲染 ─────────────────────────────────────────────── */
 
@@ -583,7 +662,7 @@ export function PluginsView() {
           <CommonSwitch
             checked={pack.enabled !== false}
             disabled={disabled}
-            onChange={next => toggleCollector(pack.id, next)}
+            onChange={next => toggleCollector(pack.packId || pack.id, next)}
           />
         </div>
       </div>
@@ -606,7 +685,13 @@ export function PluginsView() {
         ? t('用量采集插件')
         : t('提供商插件')
     return (
-      <div key={`${source}:${item.sourceId || ''}:${item.id}`} className='fc-plugin-card'>
+      <div
+        key={`${source}:${item.sourceId || ''}:${item.id}`}
+        className='fc-plugin-card'
+        role='button'
+        tabIndex={0}
+        onClick={() => setStoreDetail({ kind: 'store', item })}
+      >
         <div className='fc-plugin-card-main'>
           {pluginIcon({ icon: item.icon || null, name: item.name, id: item.id }, 40)}
           <div className='fc-plugin-card-body'>
@@ -627,7 +712,10 @@ export function PluginsView() {
           type='button'
           className={`fc-btn is-sm is-pill fc-plugin-inline-action ${installedAlready ? '' : 'is-primary'}`}
           disabled={Boolean(busy) || installedAlready || item.error === true}
-          onClick={() => installStoreItem(item)}
+          onClick={event => {
+            event.stopPropagation()
+            installStoreItem(item)
+          }}
         >
           {installedAlready ? t('已安装') : t('安装')}
         </button>
@@ -915,7 +1003,13 @@ export function PluginsView() {
                 {taskStore.map(item => {
                   const installedAlready = installedTaskIds.has(item.id)
                   return (
-                    <div key={item.id} className='fc-plugin-card'>
+                    <div
+                      key={item.id}
+                      className='fc-plugin-card'
+                      role='button'
+                      tabIndex={0}
+                      onClick={() => setStoreDetail({ kind: 'task', item })}
+                    >
                       <div className='fc-plugin-card-main'>
                         {pluginIcon({ icon: item.icon || null, name: item.name, id: item.id }, 40)}
                         <div className='fc-plugin-card-body'>
@@ -933,7 +1027,8 @@ export function PluginsView() {
                         type='button'
                         className={`fc-btn is-sm is-pill fc-plugin-inline-action ${installedAlready ? '' : 'is-primary'}`}
                         disabled={Boolean(busy) || installedAlready}
-                        onClick={() => {
+                        onClick={event => {
+                          event.stopPropagation()
                           void withBusy(t('正在安装…'), async () => {
                             await installTaskPluginFromStore(item.id)
                             store.toast(t('定时任务插件已安装'), 'success')
@@ -972,7 +1067,13 @@ export function PluginsView() {
                 {collectorStore.map(item => {
                   const installedAlready = installedCollectorIds.has(item.id)
                   return (
-                    <div key={item.id} className='fc-plugin-card'>
+                    <div
+                      key={item.id}
+                      className='fc-plugin-card'
+                      role='button'
+                      tabIndex={0}
+                      onClick={() => setStoreDetail({ kind: 'collector', item })}
+                    >
                       <div className='fc-plugin-card-main'>
                         <div className='fc-plugin-card-body'>
                           <div className='fc-plugin-card-title'>
@@ -989,7 +1090,8 @@ export function PluginsView() {
                         type='button'
                         className={`fc-btn is-sm is-pill fc-plugin-inline-action ${installedAlready ? '' : 'is-primary'}`}
                         disabled={Boolean(busy) || installedAlready}
-                        onClick={() => {
+                        onClick={event => {
+                          event.stopPropagation()
                           void withBusy(t('正在安装…'), async () => {
                             await installCollectorFromStore(item.id)
                             store.toast(t('用量采集插件已安装'), 'success')
@@ -1176,8 +1278,8 @@ export function PluginsView() {
           pack={detailCollector}
           busy={busy}
           onClose={() => setDetail(null)}
-          onToggle={enabled => toggleCollector(detailCollector.id, enabled)}
-          onUninstall={() => removeCollector(detailCollector.id, detailCollector.name || detailCollector.id)}
+          onToggle={enabled => toggleCollector(detailCollector.packId || detailCollector.id, enabled)}
+          onUninstall={() => removeCollector(detailCollector.packId || detailCollector.id, detailCollector.name || detailCollector.id)}
         />
       ) : null}
 
@@ -1221,12 +1323,24 @@ export function PluginsView() {
           onConfirm={confirmStoreThirdParty}
         />
       ) : null}
+
+      {storeDetailView ? (
+        <StoreItemDetailSheet
+          item={storeDetailView.detail}
+          installed={storeDetailView.installed}
+          busy={busy}
+          onClose={() => setStoreDetail(null)}
+          onInstall={storeDetailView.onInstall}
+          onOpenInstalled={storeDetailView.onOpenInstalled}
+        />
+      ) : null}
     </CommonScaffold>
   )
 }
 
 type CollectorPackLike = {
   id: string
+  packId?: string
   name?: string
   version?: string
   description?: string | null

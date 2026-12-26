@@ -908,3 +908,170 @@ export function PluginSettingsSheet({
     </BottomSheet>
   )
 }
+
+/* ─── 商店插件详情 ───────────────────────────────────────── */
+
+export type StoreItemDetail = {
+  id: string
+  name?: string
+  version?: string | null
+  description?: string | null
+  icon?: string | null
+  category?: string
+  sourceKind?: string
+  sourceName?: string | null
+  homepage?: string | null
+  repository?: string | null
+  page?: string | null
+  notes?: string | null
+  origins?: string[]
+  requires?: string[]
+  domains?: string[]
+  downloads?: number | null
+  stars?: number | null
+  requireSigned?: boolean
+  prerelease?: boolean
+  reason?: string | null
+  error?: boolean
+  providers?: Array<{ id?: string; label?: string }>
+  publishedAt?: string | null
+}
+
+export function storeSourceText(item: StoreItemDetail): string {
+  const kind = item.sourceKind || 'official'
+  if (kind === 'community_wasm') return t('Agent2API 社区')
+  if (kind === 'custom_source') {
+    return item.sourceName ? t('自定义源 · {name}', { name: item.sourceName }) : t('自定义源')
+  }
+  return t('官方')
+}
+
+export function storeCategoryText(item: StoreItemDetail): string {
+  if (item.category === 'scheduled_task') return t('定时任务插件')
+  if (item.category === 'local_collector') return t('用量采集插件')
+  return t('提供商插件')
+}
+
+export function StoreItemDetailSheet({
+  item,
+  installed,
+  busy,
+  onClose,
+  onInstall,
+  onOpenInstalled,
+}: {
+  item: StoreItemDetail
+  installed: boolean
+  busy: BusyState
+  onClose: () => void
+  onInstall: () => void
+  onOpenInstalled?: () => void
+}) {
+  const origins = item.origins || item.domains || []
+  const blocked = item.error === true
+  const link = (value?: string | null) => {
+    if (!value) return null
+    if (!/^https?:\/\//i.test(value)) return value
+    return (
+      <a href={value} target='_blank' rel='noreferrer'>{value}</a>
+    )
+  }
+  return (
+    <BottomSheet
+      open
+      title={item.name || item.id}
+      onClose={onClose}
+      footer={
+        installed ? (
+          onOpenInstalled ? (
+            <button type='button' className='fc-btn is-primary' style={{ flex: 1 }} onClick={onOpenInstalled}>
+              {t('查看已安装详情')}
+            </button>
+          ) : (
+            <button type='button' className='fc-btn' style={{ flex: 1 }} onClick={onClose}>
+              {t('关闭')}
+            </button>
+          )
+        ) : (
+          <>
+            <button type='button' className='fc-btn' style={{ flex: 1 }} onClick={onClose}>
+              {t('关闭')}
+            </button>
+            <button
+              type='button'
+              className='fc-btn is-primary'
+              style={{ flex: 1 }}
+              disabled={Boolean(busy) || blocked}
+              onClick={onInstall}
+            >
+              {t('安装')}
+            </button>
+          </>
+        )
+      }
+    >
+      <div className='fc-plugin-detail-head'>
+        {pluginIcon({ icon: item.icon || null, name: item.name, id: item.id }, 48)}
+        <div className='fc-plugin-detail-title'>
+          <strong>{item.name || item.id}</strong>
+          <span>{t('版本 {version}', { version: item.version || '—' })}</span>
+        </div>
+      </div>
+
+      {item.description ? <p className='fc-plugin-desc'>{item.description}</p> : null}
+
+      <div className='fc-plugin-chips'>
+        <TonalChip tone={item.sourceKind === 'official' || !item.sourceKind ? 'primary' : 'neutral'}>
+          {storeSourceText(item)}
+        </TonalChip>
+        <TonalChip tone='neutral'>{storeCategoryText(item)}</TonalChip>
+        {item.requireSigned ? <TonalChip tone='primary'>{t('需签名')}</TonalChip> : null}
+        {item.prerelease ? <TonalChip tone='warning'>{t('预发布')}</TonalChip> : null}
+        {installed ? <TonalChip tone='success'>{t('已安装')}</TonalChip> : null}
+      </div>
+
+      <div className='fc-plugin-kv-list'>
+        <Row label={t('标识')}>{item.id}</Row>
+        <Row label={t('分类')}>{storeCategoryText(item)}</Row>
+        <Row label={t('来源')}>{storeSourceText(item)}</Row>
+        {item.homepage ? <Row label={t('主页')}>{link(item.homepage)}</Row> : null}
+        {item.repository ? <Row label={t('仓库')}>{link(item.repository)}</Row> : null}
+        {item.page ? <Row label={t('发布说明')}>{link(item.page)}</Row> : null}
+        {typeof item.downloads === 'number' ? <Row label={t('下载量')}>{item.downloads}</Row> : null}
+        {typeof item.stars === 'number' ? <Row label={t('星标')}>{item.stars}</Row> : null}
+        {item.publishedAt ? <Row label={t('发布时间')}>{item.publishedAt}</Row> : null}
+        {item.providers?.length ? (
+          <Row label={t('提供方')}>{item.providers.map(provider => provider.label || provider.id).filter(Boolean).join('、')}</Row>
+        ) : null}
+      </div>
+
+      {origins.length ? (
+        <div className='fc-plugin-perm'>
+          <span>{t('联网域名')}</span>
+          <div className='fc-plugin-perm-list'>
+            {origins.map(origin => <code key={origin}>{origin}</code>)}
+          </div>
+        </div>
+      ) : null}
+
+      {item.requires?.length ? (
+        <div className='fc-plugin-perm'>
+          <span>{t('沙箱能力')}</span>
+          <div className='fc-plugin-perm-list'>
+            {item.requires.map(cap => <code key={cap}>{cap}</code>)}
+          </div>
+        </div>
+      ) : null}
+
+      {item.notes ? (
+        <div className='fc-plugin-section'>
+          <div className='fc-plugin-section-title'>{t('更新说明')}</div>
+          <p className='fc-plugin-desc'>{item.notes}</p>
+        </div>
+      ) : null}
+
+      {item.reason ? <div className='fc-plugin-note'>{item.reason}</div> : null}
+      {blocked ? <div className='fc-plugin-error'>{t('该插件当前不可安装')}</div> : null}
+    </BottomSheet>
+  )
+}

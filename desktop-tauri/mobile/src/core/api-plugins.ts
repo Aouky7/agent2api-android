@@ -462,7 +462,7 @@ export function importTaskScript(rawScript: string): Promise<{ plugin?: TaskPlug
   return apiCall<{ plugin?: TaskPlugin }>('/api/task-plugins/import', { method: 'POST', body: { rawScript } })
 }
 
-export type { TaskPlugin, TaskPluginsPayload }
+export type { TaskPlugin, TaskPluginStoreItem, TaskPluginsPayload } from '../../../ui-shared/task-plugins-types'
 
 /* ─── 用量采集插件 ────────────────────────────────────────── */
 
