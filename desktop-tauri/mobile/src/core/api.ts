@@ -1,4 +1,4 @@
-﻿import { apiCall } from './client'
+import { apiCall } from './client'
 import { watchClaimVerification } from './claim-verification'
 import { locale } from './i18n'
 import type { UsageQueryRow } from '../../../ui-shared/usage-query-state'
@@ -570,34 +570,100 @@ export function setAutoCheckin(enabled: boolean): Promise<unknown> {
 
 /* ─── 统计与总览 ─────────────────────────────────────────── */
 
-export type StatsOverview = {
+/** 与 Web 报表共用的用量读数形状（/api/stats/summary）。字段都可缺省。 */
+export type StatsUsage = {
   requests?: number
-  successful?: number
-  tokens?: number
+  success?: number | null
+  failures?: number | null
+  successRate?: number | null
+  totalTokens?: number
+  promptTokens?: number | null
+  completionTokens?: number | null
+  cacheReadTokens?: number | null
+  cacheRate?: number | null
+  tokenDetailsComplete?: boolean
   costUsd?: number
   unpricedRequests?: number
+  lastUsedAt?: number | null
+}
+
+export type StatsOverview = StatsUsage & {
+  successful?: number
+  tokens?: number
   activeDays?: number
   streak?: number
   topModel?: { model?: string; tokens?: number; percentage?: number } | null
 }
 
-export type StatsDimension = {
+/** 排行 / 环形图 / 来源透视共用的一条。 */
+export type StatsDimension = StatsUsage & {
   id?: string
   label?: string
   model?: string
-  requests?: number
-  success?: number
-  failures?: number
-  totalTokens?: number
   tokens?: number
+  source?: string
+  filterValue?: string
+  state?: 'enabled' | 'disabled' | 'deleted'
+  provider?: string
+  providerLabel?: string
+  mergedSources?: string[]
+}
+
+export type StatsSlice = StatsUsage & {
+  id?: string
+  model?: string
+  label?: string
+  tokens?: number
+}
+
+export type StatsDay = StatsUsage & {
+  date?: string
+  tokens?: number
+  models?: StatsSlice[]
+  clients?: StatsSlice[]
+  apiKeys?: StatsSlice[]
+}
+
+export type StatsHour = StatsUsage & {
+  hour?: string
+  rate?: number
+  hitTokens?: number
+  inputTokens?: number
+  tokensPerSec?: number | null
+  speedDecodeTokens?: number
+  speedDecodeMs?: number
+  speedSamples?: number
+  models?: StatsSlice[]
+}
+
+export type CacheRateWindow = { inputTokens?: number; hitTokens?: number; rate?: number }
+export type StatsHeatmapDay = { date?: string; requests?: number; tokens?: number; costUsd?: number }
+export type StatsHeatmapWeek = { year?: number; week?: number; requests?: number; tokens?: number; costUsd?: number }
+export type StatsHeatmapMonth = { year?: number; month?: number; requests?: number; tokens?: number; costUsd?: number }
+
+export type StatsSourceDetail = {
+  id?: string
+  label?: string
+  filterValue?: string
+  source?: string
+  requests?: number
+  totalTokens?: number
   costUsd?: number
   unpricedRequests?: number
-  percentage?: number
-  successRate?: number | null
+  detailsComplete?: boolean
+  modelsComplete?: boolean
+  apiKeysComplete?: boolean
+  clients?: StatsDimension[]
+  models?: StatsDimension[]
+  apiKeys?: StatsDimension[]
 }
 
 export type StatsSummary = {
   range?: string
+  startDate?: string
+  endDate?: string
+  origin?: string
+  hasLocalDirect?: boolean
   currency?: 'usd' | 'cny'
   exchangeRate?: number
   fx?: { rate: number; updatedAt: number; stale: boolean; fallback: boolean }
@@ -605,12 +671,49 @@ export type StatsSummary = {
   models?: StatsDimension[]
   providers?: StatsDimension[]
   accounts?: StatsDimension[]
+  clients?: StatsDimension[]
+  clientIps?: StatsDimension[]
+  apiKeys?: StatsDimension[]
+  apiKeyDetail?: StatsSourceDetail | null
+  clientDetail?: StatsSourceDetail | null
+  heatmap?: StatsHeatmapDay[]
+  heatmapWeeks?: StatsHeatmapWeek[]
+  heatmapMonths?: StatsHeatmapMonth[]
+  cacheRates?: Record<string, CacheRateWindow>
+  cacheTrend24h?: StatsHour[]
+  dailyTrend?: StatsDay[]
 }
 
-export type StatsRange = 'today' | 'yesterday' | '7' | '30' | 'all'
+export type StatsRange = 'today' | 'yesterday' | '7' | '30' | 'month' | 'all' | 'custom'
+export type StatsOrigin = 'all' | 'gateway' | 'local_direct'
 
-export function fetchStatsSummary(range: StatsRange, signal?: AbortSignal): Promise<StatsSummary> {
-  return apiCall<StatsSummary>(`/api/stats/summary?range=${encodeURIComponent(range)}`, { signal })
+/** 报表查询条件：origin 仅影响网关转发/本机直连的来源筛选；apiKey/client/view 用于来源明细。 */
+export type StatsQueryOptions = {
+  origin?: StatsOrigin
+  startDate?: string
+  endDate?: string
+  apiKey?: string
+  client?: string
+  view?: 'sourceDetail'
+}
+
+export function statsQueryString(range: StatsRange, options: StatsQueryOptions = {}): string {
+  const params = new URLSearchParams({ range })
+  if (options.startDate) params.set('startDate', options.startDate)
+  if (options.endDate) params.set('endDate', options.endDate)
+  if (options.origin && options.origin !== 'all') params.set('origin', options.origin)
+  if (options.apiKey !== undefined) params.set('apiKey', options.apiKey)
+  if (options.client !== undefined) params.set('client', options.client)
+  if (options.view) params.set('view', options.view)
+  return params.toString()
+}
+
+export function fetchStatsSummary(
+  range: StatsRange,
+  signal?: AbortSignal,
+  options: StatsQueryOptions = {},
+): Promise<StatsSummary> {
+  return apiCall<StatsSummary>(`/api/stats/summary?${statsQueryString(range, options)}`, { signal })
 }
 
 /* ─── 模型管理与测试 ─────────────────────────────────────── */

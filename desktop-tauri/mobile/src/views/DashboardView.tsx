@@ -1,58 +1,74 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  checkinStoppedNote,
   fetchHomeCheckinSummary,
   fetchStatsSummary,
   runCheckin,
+  checkinStoppedNote,
   type CheckinCenterPayload,
-  type StatsDimension,
+  type StatsOrigin,
   type StatsRange,
   type StatsSummary,
 } from '../core/api'
-import { copyText, formatCompact, formatNumber, formatPercent, providerDisplayName } from '../core/format'
+import { copyText } from '../core/format'
 import { t } from '../core/i18n'
-import { formatCost, switchPricingCurrency, syncPricingDisplay, usePricingDisplay } from '../core/pricing'
+import { syncPricingDisplay } from '../core/pricing'
 import { baseLabel, serverIdentity } from '../core/servers'
 import { store, useStore } from '../core/store'
 import {
   CommonScaffold,
-  ConnectedButtonGroup,
   DashboardCard,
   SegmentedControl,
   TonalChip,
   TonalIconButton,
 } from '../ui/components'
 import { GlyphIcon } from '../ui/icons'
+import {
+  defaultCustomRange,
+  updateCustomRange,
+  type CustomDates,
+} from '../../../ui-shared/date-range'
+import { ActivityHeatmapCard } from './dashboard/ActivityHeatmapCard'
+import { CacheHitRateCard } from './dashboard/CacheHitRateCard'
+import { CacheTrendCard } from './dashboard/CacheTrendCard'
+import { SourceStatsCard } from './dashboard/SourceStatsCard'
+import { StatsOverviewCard } from './dashboard/StatsOverviewCard'
+import { UsageDistribution } from './dashboard/UsageDistributionCards'
+import { UsageTrendCard } from './dashboard/UsageTrendCard'
 
-function rangeOptions(): Array<{ id: StatsRange; label: string }> {
+function rangeChoices(): Array<{ id: StatsRange; label: string }> {
   return [
     { id: 'today', label: t('今天') },
     { id: 'yesterday', label: t('昨天') },
     { id: '7', label: t('7 天') },
     { id: '30', label: t('30 天') },
+    { id: 'month', label: t('本月') },
     { id: 'all', label: t('全部') },
+    { id: 'custom', label: t('自定义') },
   ]
 }
 
-type RankTab = 'models' | 'providers' | 'accounts'
-
-const RANK_TABS: ReadonlyArray<{ id: RankTab; label: string }> = [
-  { id: 'models', label: '按模型' },
-  { id: 'providers', label: '按提供商' },
-  { id: 'accounts', label: '按账号' },
-]
+function originChoices(): Array<{ id: StatsOrigin; label: string }> {
+  return [
+    { id: 'all', label: t('全部来源') },
+    { id: 'gateway', label: t('网关') },
+    { id: 'local_direct', label: t('本机直连') },
+  ]
+}
 
 export function DashboardView() {
   const { server, packaged, session, sessionError, loading, revision } = useStore()
-  const pricing = usePricingDisplay()
   const [range, setRange] = useState<StatsRange>('today')
-  const [rankTab, setRankTab] = useState<RankTab>('models')
+  const [origin, setOrigin] = useState<StatsOrigin>('all')
+  const [custom, setCustom] = useState<CustomDates>(() => defaultCustomRange())
   const [stats, setStats] = useState<StatsSummary | null>(null)
   const [statsLoading, setStatsLoading] = useState(true)
   const [statsError, setStatsError] = useState('')
   const [statsRetryTick, setStatsRetryTick] = useState(0)
   const [checkin, setCheckin] = useState<CheckinCenterPayload | null>(null)
   const [checkinBusy, setCheckinBusy] = useState(false)
+
+  const queryKey = `${range}|${origin}|${range === 'custom' ? `${custom.start}|${custom.end}` : ''}`
+  const lastQueryKey = useRef(queryKey)
 
   useEffect(() => {
     setStats(null)
@@ -68,9 +84,16 @@ export function DashboardView() {
       setStatsError('')
       return
     }
+    if (lastQueryKey.current !== queryKey) {
+      lastQueryKey.current = queryKey
+      setStats(null)
+    }
     setStatsLoading(true)
     setStatsError('')
-    fetchStatsSummary(range, controller.signal)
+    fetchStatsSummary(range, controller.signal, {
+      origin,
+      ...(range === 'custom' ? { startDate: custom.start, endDate: custom.end } : {}),
+    })
       .then(data => {
         if (controller.signal.aborted || serverIdentity() !== id) return
         setStats(data)
@@ -84,7 +107,7 @@ export function DashboardView() {
       })
       .catch(err => {
         if (controller.signal.aborted || serverIdentity() !== id) return
-        setStatsError(err instanceof Error ? err.message : '加载统计数据失败')
+        setStatsError(err instanceof Error ? err.message : t('加载统计数据失败'))
       })
       .finally(() => {
         if (!controller.signal.aborted && serverIdentity() === id) {
@@ -92,7 +115,7 @@ export function DashboardView() {
         }
       })
     return () => controller.abort()
-  }, [range, revision, server?.base, statsRetryTick])
+  }, [queryKey, range, origin, custom.start, custom.end, revision, server?.base, statsRetryTick])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -112,28 +135,24 @@ export function DashboardView() {
   const accountsList = session?.accounts?.accounts || []
   const summary = session?.accounts?.summary
   const totalAccounts = summary?.total ?? session?.accounts?.total ?? accountsList.length
-  const enabledAccounts =
-    summary?.enabled ?? accountsList.filter(a => a.enabled !== false).length
   const availableAccounts =
     summary?.available ??
     accountsList.filter(a => a.enabled !== false && !a.needsRelogin).length
-  const needReloginCount =
-    summary?.needsRelogin ?? accountsList.filter(a => a.needsRelogin).length
-
-  const overview = stats?.overview
-  const totalRequests = overview?.requests ?? 0
-  const successfulRequests = overview?.successful ?? 0
-  const successRate =
-    totalRequests > 0 ? (successfulRequests / totalRequests) * 100 : 100
-  const totalTokens = overview?.tokens ?? 0
 
   const sessionLoading = !session && loading && !sessionError
-  const kpiLoading = !stats && statsLoading && !sessionError
-  const statsFailed = Boolean(statsError) && !statsLoading
-  const kpiUnavailable = !stats && statsFailed
-
   const todayDone = checkin?.daily?.todayDone ?? 0
   const todayEligible = checkin?.daily?.todayEligible ?? 0
+  const showOrigin = Boolean(stats?.hasLocalDirect) || origin !== 'all'
+  const rangeOptions = rangeChoices()
+  const originOptions = originChoices()
+  const sourceQuery = useMemo(
+    () => ({
+      range,
+      origin,
+      ...(range === 'custom' ? { startDate: custom.start, endDate: custom.end } : {}),
+    }),
+    [range, origin, custom.start, custom.end],
+  )
 
   const handleQuickCheckin = async () => {
     if (checkinBusy) return
@@ -151,18 +170,11 @@ export function DashboardView() {
     }
   }
 
-  const rankItems: StatsDimension[] =
-    rankTab === 'models'
-      ? stats?.models || []
-      : rankTab === 'providers'
-        ? stats?.providers || []
-        : stats?.accounts || []
-
-  const topRankItems = rankItems.slice(0, 8)
-  const maxRankTokens = Math.max(
-    1,
-    ...topRankItems.map(item => item.totalTokens ?? item.tokens ?? item.requests ?? 0),
-  )
+  const dateCaption = stats?.startDate && stats?.endDate
+    ? `${stats.startDate} — ${stats.endDate}`
+    : statsLoading
+      ? t('正在加载…')
+      : '—'
 
   return (
     <CommonScaffold
@@ -238,7 +250,7 @@ export function DashboardView() {
         </DashboardCard>
       ) : null}
 
-      {/* 网关状态与接口地址 */}
+      {/* 网关状态与接口地址（App 专属，保留行为不变） */}
       <DashboardCard
         icon='bolt'
         title={server?.name || '网关服务'}
@@ -247,7 +259,7 @@ export function DashboardView() {
             ? '正在加载网关状态…'
             : session?.lastRequestModel
               ? `最近转发 · ${session.lastRequestModel}`
-              : `${availableAccounts} 个可用账号 · ${(session?.models || []).length} 个可用模型`
+              : `${availableAccounts} / ${totalAccounts} 个可用账号 · ${(session?.models || []).length} 个可用模型`
         }
         trailing={
           <TonalChip tone={sessionError ? 'danger' : sessionLoading ? 'neutral' : 'success'}>
@@ -298,7 +310,7 @@ export function DashboardView() {
           </button>
         </div>
 
-        { todayEligible > 0 ? (
+        {todayEligible > 0 ? (
           <div
             className='fc-inner-block'
             style={{
@@ -356,352 +368,90 @@ export function DashboardView() {
         ) : null}
       </DashboardCard>
 
-      {/* 统计时间范围（FlClash ConnectedButtonGroup） */}
-      <ConnectedButtonGroup
-        options={rangeOptions()}
-        value={range}
-        onChange={setRange}
-      />
+      {/* 统计时间范围与来源 */}
+      <div className='fc-stat-range-area'>
+        <div className='fc-stat-range-caption'>
+          <span>{dateCaption}</span>
+          {statsLoading && stats ? <span>{t('更新中…')}</span> : null}
+        </div>
 
-      {statsFailed && !sessionError ? (
-        <div
-          className='fc-inner-block'
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 10,
-            padding: '10px 12px',
-          }}
-        >
-          <span
-            style={{
-              fontSize: 12.5,
-              color: 'var(--fc-danger)',
-              minWidth: 0,
-              wordBreak: 'break-word',
-            }}
-          >
-            统计加载失败：{statsError}
+        <div className='fc-stat-ranges' role='group' aria-label={t('统计时间范围')}>
+          {rangeOptions.map(choice => (
+            <button
+              key={choice.id}
+              type='button'
+              className={`fc-stat-range-chip ${range === choice.id ? 'is-active' : ''}`}
+              aria-pressed={range === choice.id}
+              onClick={() => setRange(choice.id)}
+            >
+              {choice.label}
+            </button>
+          ))}
+        </div>
+
+        {range === 'custom' ? (
+          <div className='fc-stat-custom'>
+            <label>
+              <span>{t('开始')}</span>
+              <input
+                type='date'
+                value={custom.start}
+                onChange={event => setCustom(previous => updateCustomRange(previous, { start: event.target.value }))}
+              />
+            </label>
+            <span className='fc-stat-custom-sep'>—</span>
+            <label>
+              <span>{t('结束')}</span>
+              <input
+                type='date'
+                value={custom.end}
+                onChange={event => setCustom(previous => updateCustomRange(previous, { end: event.target.value }))}
+              />
+            </label>
+          </div>
+        ) : null}
+
+        {showOrigin ? (
+          <SegmentedControl options={originOptions} value={origin} onChange={setOrigin} />
+        ) : null}
+      </div>
+
+      {statsError ? (
+        <div className='fc-inner-block fc-stat-error'>
+          <span>
+            {stats
+              ? t('统计刷新失败：{error}', { error: statsError })
+              : t('统计加载失败：{error}', { error: statsError })}
           </span>
           <button
             type='button'
             className='fc-btn is-sm is-pill'
-            style={{ flexShrink: 0 }}
             onClick={() => setStatsRetryTick(n => n + 1)}
           >
             <GlyphIcon name='refresh' size={14} />
-            <span>重试</span>
+            <span>{t('重试')}</span>
           </button>
         </div>
       ) : null}
 
-      {/* 4 项核心指标卡片 */}
-      <div className='fc-kpi-grid'>
-        <div
-          className='fc-kpi-card'
-          onClick={() => store.openSheet({ kind: 'requests' })}
-          style={{ cursor: 'pointer' }}
-        >
-          <div className='fc-kpi-top'>
-            <span className='fc-kpi-label'>请求总数</span>
-            <GlyphIcon name='activity' size={16} />
-          </div>
-          <div className='fc-kpi-value'>
-            {kpiLoading ? '…' : kpiUnavailable ? '—' : formatCompact(totalRequests)}
-          </div>
-          <div className='fc-kpi-sub'>
-            {kpiLoading ? '加载中…' : kpiUnavailable ? '加载失败' : `成功 ${formatNumber(successfulRequests)} 次`}
-          </div>
-        </div>
-
-        <div
-          className='fc-kpi-card'
-          onClick={() => store.openSheet({ kind: 'requests' })}
-          style={{ cursor: 'pointer' }}
-        >
-          <div className='fc-kpi-top'>
-            <span className='fc-kpi-label'>成功率</span>
-            <TonalChip
-              tone={
-                kpiUnavailable
-                  ? 'danger'
-                  : kpiLoading || totalRequests === 0
-                    ? 'neutral'
-                    : successRate >= 95
-                      ? 'success'
-                      : successRate >= 80
-                        ? 'warning'
-                        : 'danger'
-              }
-            >
-              {kpiLoading ? '加载中' : kpiUnavailable ? '异常' : totalRequests === 0 ? '无请求' : successRate >= 95 ? '稳定' : '留意'}
-            </TonalChip>
-          </div>
-          <div className='fc-kpi-value'>
-            {kpiLoading ? '…' : kpiUnavailable || totalRequests === 0 ? '—' : formatPercent(successRate)}
-          </div>
-          <div className='fc-kpi-sub'>点此查看请求明细</div>
-        </div>
-
-        <div className='fc-kpi-card'>
-          <div className='fc-kpi-top'>
-            <span className='fc-kpi-label'>总 Token</span>
-            <GlyphIcon name='spark' size={16} />
-          </div>
-          <div className='fc-kpi-value'>
-            {kpiLoading ? '…' : kpiUnavailable ? '—' : formatCompact(totalTokens)}
-          </div>
-          <div className='fc-kpi-sub'>
-            {kpiLoading
-              ? '加载中…'
-              : kpiUnavailable
-                ? '加载失败'
-                : overview?.topModel?.model
-                  ? `主力 ${overview.topModel.model}`
-                  : '含输入与输出'}
-          </div>
-        </div>
-
-        <div
-          className='fc-kpi-card'
-          onClick={() => store.setTab('accounts')}
-          style={{ cursor: 'pointer' }}
-        >
-          <div className='fc-kpi-top'>
-            <span className='fc-kpi-label'>可用账号</span>
-            <GlyphIcon name='accounts' size={16} />
-          </div>
-          <div className='fc-kpi-value'>
-            {sessionLoading ? (
-              '…'
-            ) : (
-              <>
-                {availableAccounts}
-                <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--fc-text-tertiary)' }}>
-                  {' '}
-                  / {totalAccounts}
-                </span>
-              </>
-            )}
-          </div>
-          <div className='fc-kpi-sub'>
-            {sessionLoading
-              ? '加载中…'
-              : needReloginCount > 0
-                ? `${needReloginCount} 个账号需重新登录`
-                : `已启用 ${enabledAccounts} 个`}
-          </div>
-        </div>
-
-        <div
-          className='fc-kpi-card'
-          onClick={() => store.openSheet({ kind: 'pricing' })}
-          style={{ gridColumn: '1 / -1', cursor: 'pointer' }}
-        >
-          <div className='fc-kpi-top'>
-            <span className='fc-kpi-label'>预估费用</span>
-            <div
-              onClick={e => e.stopPropagation()}
-              style={{
-                display: 'inline-flex',
-                gap: 2,
-                padding: 2,
-                borderRadius: 999,
-                background: 'var(--fc-inset)',
-              }}
-            >
-              {(['usd', 'cny'] as const).map(code => {
-                const active = pricing.currency === code
-                return (
-                  <button
-                    key={code}
-                    type='button'
-                    onClick={() => void switchPricingCurrency(code)}
-                    style={{
-                      border: 'none',
-                      borderRadius: 999,
-                      padding: '2px 9px',
-                      fontSize: 11.5,
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                      background: active ? 'var(--fc-primary)' : 'transparent',
-                      color: active ? '#fff' : 'var(--fc-text-secondary)',
-                    }}
-                  >
-                    {code === 'usd' ? '$' : '¥'}
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'baseline',
-              justifyContent: 'space-between',
-              gap: 10,
-            }}
-          >
-            <div className='fc-kpi-value'>
-              {kpiLoading
-                ? '…'
-                : kpiUnavailable || totalRequests === 0
-                  ? '—'
-                  : formatCost(overview?.costUsd ?? 0, pricing.currency, pricing.exchangeRate)}
-            </div>
-            <span style={{ fontSize: 12, color: 'var(--fc-primary)', fontWeight: 600 }}>
-              计价设置 →
-            </span>
-          </div>
-          <div className='fc-kpi-sub'>
-            {kpiLoading
-              ? '加载中…'
-              : kpiUnavailable
-                ? '加载失败'
-                : (overview?.unpricedRequests ?? 0) > 0
-                  ? `另有 ${overview?.unpricedRequests} 条未匹配到定价`
-                  : pricing.currency === 'cny'
-                    ? `约合 $${(overview?.costUsd ?? 0).toFixed(2)} · 汇率 ${pricing.exchangeRate.toFixed(2)}`
-                    : '点此调整模型计价与汇率'}
-          </div>
-        </div>
-      </div>
-
-      {/* 用量排行卡片 */}
-      <DashboardCard
-        icon='cube'
-        title='用量构成'
-        subtitle='按 Token 消耗与请求次数排序'
-      >
-        <SegmentedControl
-          inCard
-          options={RANK_TABS}
-          value={rankTab}
-          onChange={setRankTab}
-        />
-
-        {statsLoading && topRankItems.length === 0 && !sessionError ? (
+      {stats ? (
+        <>
+          <StatsOverviewCard stats={stats} />
+          <UsageDistribution stats={stats} />
+          <UsageTrendCard stats={stats} />
+          <ActivityHeatmapCard stats={stats} />
+          <CacheHitRateCard stats={stats} />
+          <CacheTrendCard stats={stats} />
+          <SourceStatsCard stats={stats} query={sourceQuery} />
+        </>
+      ) : statsLoading ? (
+        <DashboardCard icon='activity' title={t('正在加载统计…')} subtitle={t('读取总览、用量分布与缓存表现')}>
           <div className='fc-inner-block fc-inline-loading'>
             <span className='fc-inline-spinner' aria-hidden='true' />
-            <span>正在加载用量统计…</span>
+            <span>{t('加载中…')}</span>
           </div>
-        ) : statsFailed && topRankItems.length === 0 ? (
-          <div
-            className='fc-inner-block'
-            style={{
-              textAlign: 'center',
-              padding: '22px 14px',
-              color: 'var(--fc-danger)',
-              fontSize: 13,
-            }}
-          >
-            统计加载失败
-          </div>
-        ) : topRankItems.length === 0 ? (
-          <div
-            className='fc-inner-block'
-            style={{
-              textAlign: 'center',
-              padding: '22px 14px',
-              color: 'var(--fc-text-secondary)',
-              fontSize: 13,
-            }}
-          >
-            当前时间范围内暂无调用记录
-          </div>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {topRankItems.map((item, idx) => {
-              const rawName = item.label || item.model || item.id || `项目 #${idx + 1}`
-              const displayName =
-                rankTab === 'providers' ? providerDisplayName(item.id, item.label) : rawName
-              const tokens = item.totalTokens ?? item.tokens ?? 0
-              const reqs = item.requests ?? 0
-              const metric = tokens > 0 ? tokens : reqs
-              const ratio = Math.max(4, Math.min(100, Math.round((metric / maxRankTokens) * 100)))
-
-              return (
-                <div
-                  key={`${rawName}-${idx}`}
-                  className='fc-inner-block'
-                  style={{ display: 'flex', flexDirection: 'column', gap: 7 }}
-                >
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 10,
-                    }}
-                  >
-                    <span
-                      style={{
-                        fontSize: 13.5,
-                        fontWeight: 600,
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {displayName}
-                    </span>
-                    <span
-                      className='fc-mono'
-                      style={{
-                        fontSize: 12.5,
-                        fontWeight: 700,
-                        color: 'var(--fc-text)',
-                        flexShrink: 0,
-                      }}
-                    >
-                      {item.costUsd !== undefined && item.costUsd !== null && item.costUsd > 0
-                        ? `${formatCost(item.costUsd, pricing.currency, pricing.exchangeRate)} · `
-                        : ''}
-                      {formatCompact(tokens)} Token
-                    </span>
-                  </div>
-                  <div
-                    style={{
-                      height: 6,
-                      borderRadius: 999,
-                      background: 'var(--fc-inset)',
-                      overflow: 'hidden',
-                    }}
-                  >
-                    <div
-                      style={{
-                        width: `${ratio}%`,
-                        height: '100%',
-                        borderRadius: 999,
-                        background: 'var(--fc-primary)',
-                        transition: 'width 260ms ease',
-                      }}
-                    />
-                  </div>
-                  <div
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      fontSize: 11.5,
-                      color: 'var(--fc-text-secondary)',
-                    }}
-                  >
-                    <span>{formatNumber(reqs)} 次请求</span>
-                    <span>
-                      {item.percentage !== undefined
-                        ? formatPercent(item.percentage)
-                        : item.successRate !== undefined && item.successRate !== null
-                          ? `成功率 ${formatPercent(item.successRate)}`
-                          : ''}
-                    </span>
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        )}
-      </DashboardCard>
+        </DashboardCard>
+      ) : null}
     </CommonScaffold>
   )
 }
