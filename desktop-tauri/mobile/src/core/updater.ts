@@ -411,6 +411,22 @@ async function localUpdateFromRelease(
 
 type LocalUpdateCache = { at?: number; info?: MobileUpdateInfo }
 
+/**
+ * 用**当前安装包**的 versionCode 重新判定有没有新版本。
+ *
+ * 应用内更新装完后 localStorage 不会清：旧版本写下的缓存里 `hasUpdate: true`
+ * 会原样复活，界面继续弹「发现新版本」，要点一次「重新检查」才消失。
+ * 缓存里的 `latestVersion` 是 Release tag，换算成 versionCode 后与当前安装包
+ * 一比就知道还有没有更新 —— 这一步不依赖网络，离线也能判对。
+ */
+function reconcileLocalUpdate(info: MobileUpdateInfo, installedCode: number): MobileUpdateInfo {
+  if (!(installedCode > 0) || !info.latestVersion) return info
+  const latestCode = releaseTagToCode(info.latestVersion)
+  if (latestCode === null) return info
+  const hasUpdate = latestCode > installedCode
+  return hasUpdate === info.hasUpdate ? info : { ...info, hasUpdate }
+}
+
 function readLocalUpdateCache(): MobileUpdateInfo | null {
   try {
     const raw = localStorage.getItem(LOCAL_UPDATE_CACHE_KEY)
@@ -443,7 +459,12 @@ export async function getCachedMobileUpdate(
 ): Promise<MobileUpdateInfo | null> {
   if (localGatewayAvailable()) {
     const cached = readLocalUpdateCache()
-    if (cached) return cached
+    if (cached) {
+      // 缓存可能是更新前的安装包写下的：按当前安装版本重算，必要时回写
+      const info = reconcileLocalUpdate(cached, await currentVersionCode())
+      if (info !== cached) writeLocalUpdateCache(info)
+      return info
+    }
     try {
       const info = await localUpdateFromRelease(await fetchLocalRelease(signal), signal)
       writeLocalUpdateCache(info)

@@ -115,6 +115,9 @@ MainActivity（官方 dex）
    `https://api.github.com/repos/Aouky7/agent2api-android/releases/latest`；
    把 release tag 按同样算法换算成 versionCode，与当前安装包的 versionCode
    （`App.getInfo().build`）比较 → `hasUpdate`。结果缓存 30 分钟；请求带 10 秒超时。
+   读取缓存时会按**当前安装包**的 versionCode 重算一次 `hasUpdate`（v3.7.5-android.8 起）：
+   应用内更新后 localStorage 里的旧缓存仍写着「有新版本」，不重算就会继续弹更新提示，
+   直到手动点「重新检查」或缓存过期。
 3. 有新版本：顶部显示「发现新版本 vX → 去更新」横幅、设置页「应用更新」出现
    「立即更新」，并发一条系统通知（同一版本只通知一次）。
 4. 「立即更新」→ `LocalApkUpdater` 插件从 Release 资产下载
