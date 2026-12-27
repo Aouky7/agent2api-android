@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { t } from '../core/i18n'
+import { useBackLayer } from '../core/back-layers'
 import { store, useStore, type TabId } from '../core/store'
 import { GlyphIcon, type IconName } from './icons'
 
@@ -11,6 +12,7 @@ export function CommonScaffold({
   badge,
   actions,
   onBack,
+  keepDockSpace = false,
   stickyHeader,
   children,
   noScrollPadding = false,
@@ -19,6 +21,8 @@ export function CommonScaffold({
   badge?: ReactNode
   actions?: ReactNode
   onBack?: () => void
+  /** 有返回键但底部导航栏仍然显示时（如设置中心的分类/子页），保留底栏占位避免内容被遮挡 */
+  keepDockSpace?: boolean
   stickyHeader?: ReactNode
   children: ReactNode
   noScrollPadding?: boolean
@@ -49,7 +53,7 @@ export function CommonScaffold({
           {children}
         </div>
       ) : (
-        <main className={`fc-scroll-body ${stickyHeader ? 'with-sticky' : ''} ${onBack ? 'no-dock' : ''}`}>
+        <main className={`fc-scroll-body ${stickyHeader ? 'with-sticky' : ''} ${onBack && !keepDockSpace ? 'no-dock' : ''}`}>
           {children}
         </main>
       )}
@@ -498,6 +502,8 @@ export function BottomSheet({
   footer?: ReactNode
   children: ReactNode
 }) {
+  // Android 硬件返回键：弹窗在最上层时先关弹窗，而不是让下层页面的返回层先响应
+  useBackLayer(open, onClose)
   if (!open) return null
   const sheet = (
     <div

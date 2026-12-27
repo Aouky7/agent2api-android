@@ -76,22 +76,22 @@ export function OauthSheet({ onClose }: { onClose: () => void }) {
 
   const origin = publicBaseUrl.trim().replace(/\/+$/, '') || (isPackaged() ? apiBase() : window.location.origin)
 
-  const buildPatch = () => ({
+  const buildPatch = (enabledOverride?: Partial<Record<'google' | 'github' | 'oidc', boolean>>) => ({
     publicBaseUrl: publicBaseUrl.trim(),
     google: {
-      enabled: gEnabled,
+      enabled: enabledOverride?.google ?? gEnabled,
       clientId: gId.trim(),
       allowedEmails: gEmails.split(/[\n,，;；]/).map(s => s.trim()).filter(Boolean),
       ...(gSecret.trim() ? { clientSecret: gSecret.trim() } : {}),
     },
     github: {
-      enabled: ghEnabled,
+      enabled: enabledOverride?.github ?? ghEnabled,
       clientId: ghId.trim(),
       allowedUsers: ghUsers.split(/[\n,，;；]/).map(s => s.trim()).filter(Boolean),
       ...(ghSecret.trim() ? { clientSecret: ghSecret.trim() } : {}),
     },
     oidc: {
-      enabled: oidcEnabled,
+      enabled: enabledOverride?.oidc ?? oidcEnabled,
       displayName: oidcDisplayName.trim(),
       issuerUrl: oidcIssuerUrl.trim(),
       clientId: oidcId.trim(),
@@ -116,6 +116,47 @@ export function OauthSheet({ onClose }: { onClose: () => void }) {
     } finally {
       setBusy(false)
     }
+  }
+
+  const oauthProviderLabel = (provider: 'google' | 'github' | 'oidc') => {
+    if (provider === 'google') return 'Google'
+    if (provider === 'github') return 'GitHub'
+    const custom = oidcDisplayName.trim()
+    return custom ? `${custom} (OIDC)` : 'OIDC'
+  }
+
+  /** 当前表单里的凭据是否足以启用登录（与 Web 设置页的配置判定一致） */
+  const providerReady = (provider: 'google' | 'github' | 'oidc') => {
+    if (!saved) return false
+    if (provider === 'google') {
+      return Boolean(gId.trim()) && Boolean(gSecret.trim() || saved.google.clientSecretSet)
+    }
+    if (provider === 'github') {
+      return Boolean(ghId.trim()) && Boolean(ghSecret.trim() || saved.github.clientSecretSet)
+    }
+    return Boolean(oidcIssuerUrl.trim()) && Boolean(oidcId.trim())
+  }
+
+  /**
+   * 开关点击即保存（与 Web 设置页行为一致）：开启前必须已填好凭据，
+   * 否则不打开开关并提示先填写；关闭直接保存。保存时带上当前表单全部字段，不会丢失刚输入的内容。
+   */
+  const handleToggle = async (provider: 'google' | 'github' | 'oidc', next: boolean) => {
+    if (!saved || busy) return
+    const label = oauthProviderLabel(provider)
+    if (next && !providerReady(provider)) {
+      store.toast(
+        provider === 'oidc'
+          ? '请先填写 OIDC 的 Issuer 地址与 Client ID，再开启登录'
+          : `请先填写 ${label} 的 Client ID 与 Client Secret，再开启登录`,
+        'danger',
+      )
+      return
+    }
+    await handleSave(
+      buildPatch({ [provider]: next }),
+      next ? `已开启 ${label} 登录` : `已关闭 ${label} 登录`,
+    )
   }
 
   const handleBind = async (provider: 'google' | 'github' | 'oidc') => {
@@ -175,7 +216,7 @@ export function OauthSheet({ onClose }: { onClose: () => void }) {
               {saved?.google.enabled ? '已启用' : '未启用'}
             </TonalChip>
           </div>
-          <CommonSwitch checked={gEnabled} disabled={locked} onChange={setGEnabled} />
+          <CommonSwitch checked={gEnabled} disabled={locked} onChange={next => void handleToggle('google', next)} />
         </div>
         <input
           className='fc-input'
@@ -234,7 +275,7 @@ export function OauthSheet({ onClose }: { onClose: () => void }) {
               {saved?.github.enabled ? '已启用' : '未启用'}
             </TonalChip>
           </div>
-          <CommonSwitch checked={ghEnabled} disabled={locked} onChange={setGhEnabled} />
+          <CommonSwitch checked={ghEnabled} disabled={locked} onChange={next => void handleToggle('github', next)} />
         </div>
         <input
           className='fc-input'
@@ -295,7 +336,7 @@ export function OauthSheet({ onClose }: { onClose: () => void }) {
               {saved?.oidc?.enabled ? '已启用' : '未启用'}
             </TonalChip>
           </div>
-          <CommonSwitch checked={oidcEnabled} disabled={locked} onChange={setOidcEnabled} />
+          <CommonSwitch checked={oidcEnabled} disabled={locked} onChange={next => void handleToggle('oidc', next)} />
         </div>
         <input
           className='fc-input'

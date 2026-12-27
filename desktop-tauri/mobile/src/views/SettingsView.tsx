@@ -40,6 +40,7 @@ export function SettingsView() {
     return (
       <CommonScaffold
         title={page ? t(SUBPAGE_TITLES[page] || cat.label) : t(cat.label)}
+        keepDockSpace
         onBack={
           page
             ? () => setPage(null)
