@@ -36,9 +36,18 @@ jobs:
 
       - name: Install Android SDK & NDK r27c
         run: |
-          yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager "platforms;android-36" "ndk;27.2.12479018"
-          echo "NDK_DIR=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMGR="$(find "$SDK_DIR" -name sdkmanager -type f 2>/dev/null | head -1)"
+          if [ -z "$SDKMGR" ]; then
+            ls -la "$SDK_DIR" || true
+            find / -name sdkmanager -type f 2>/dev/null | head -5
+            exit 1
+          fi
+          echo "SDK_DIR=$SDK_DIR" >> "$GITHUB_ENV"
+          export ANDROID_SDK_ROOT="$SDK_DIR"
+          (yes | "$SDKMGR" --licenses >/dev/null 2>&1 || true)
+          "$SDKMGR" "platforms;android-36" "ndk;27.2.12479018"
+          echo "NDK_DIR=$SDK_DIR/ndk/27.2.12479018" >> "$GITHUB_ENV"
 
       - name: Cross-compile agent2api-server (aarch64-linux-android)
         env:
