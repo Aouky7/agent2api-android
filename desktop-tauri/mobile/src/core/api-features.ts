@@ -159,6 +159,8 @@ export type ModelPricingSettingsData = {
   currency: 'usd' | 'cny'
   modelPrices: Record<string, ModelPrice>
   modelSameAs: Record<string, string>
+  modelCreditRates?: Record<string, number>
+  modelCostModes?: Record<string, string>
   providerPricing: Record<string, ProviderPricingRule>
   fx: { rate: number; updatedAt: number; stale: boolean; fallback: boolean }
   referenceModels: string[]

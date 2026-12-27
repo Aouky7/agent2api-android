@@ -11,7 +11,10 @@ import { AuthGateView, ServerSetupView } from './views/AuthView'
 import { ChatView } from './views/ChatView'
 import { CheckinView } from './views/CheckinView'
 import { DashboardView } from './views/DashboardView'
-import { KeyEditorSheet, ModelMappingSheet, ModelTestSheet } from './views/ForwardingSheets'
+import { KeyEditorSheet } from './views/ForwardingSheets'
+import { ModelTestSheet } from './views/models/ModelTestSheet'
+import { MappingsOverviewSheet } from './views/models/MappingsOverviewSheet'
+import { handleOverlayBack } from './core/back-layers'
 import { KeysView } from './views/KeysView'
 import { ModelsView } from './views/ModelsView'
 import { PluginsView } from './views/PluginsView'
@@ -53,9 +56,16 @@ function ActiveSheetHost() {
     case 'account-detail':
       return <AccountDetailSheet account={sheet.account} onClose={close} />
     case 'model-test':
-      return <ModelTestSheet model={sheet.model} onClose={close} />
+      return (
+        <ModelTestSheet
+          model={sheet.model}
+          initialMode={sheet.initialMode}
+          initialAccountId={sheet.initialAccountId}
+          onClose={close}
+        />
+      )
     case 'model-mappings':
-      return <ModelMappingSheet onClose={close} />
+      return <MappingsOverviewSheet onClose={close} />
     case 'key-editor':
       return <KeyEditorSheet item={sheet.item} onClose={close} />
     case 'requests':
@@ -78,6 +88,7 @@ function ActiveSheetHost() {
           initialProvider={sheet.provider}
           initialModel={sheet.model}
           initialPricing={sheet.pricing}
+          initialTab={sheet.tab}
           onClose={close}
         />
       )
@@ -146,6 +157,7 @@ export function App() {
     ).Capacitor
 
     const sub = cap?.Plugins?.App?.addListener?.('backButton', () => {
+      if (handleOverlayBack()) return
       const current = store.getState()
       if (current.sheet) {
         store.closeSheet()

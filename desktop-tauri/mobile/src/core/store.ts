@@ -60,7 +60,7 @@ export type SheetState =
   | { kind: 'servers' }
   | { kind: 'add-account'; defaultProvider?: string }
   | { kind: 'account-detail'; account: Account }
-  | { kind: 'model-test'; model: ManageModel }
+  | { kind: 'model-test'; model: ManageModel; initialMode?: 'connectivity' | 'fingerprint'; initialAccountId?: string }
   | { kind: 'model-mappings' }
   | { kind: 'key-editor'; item?: GatewayKey }
   | { kind: 'requests' }
@@ -71,7 +71,7 @@ export type SheetState =
   | { kind: 'password' }
   | { kind: 'notifications' }
   | { kind: 'oauth' }
-  | { kind: 'pricing'; provider?: string; model?: string; pricing?: import('./pricing').ModelPricingInfo | null }
+  | { kind: 'pricing'; provider?: string; model?: string; pricing?: import('./pricing').ModelPricingInfo | null; tab?: 'general' | 'model' | 'provider' }
   | { kind: 'background-run' }
   | { kind: 'gateway' }
   | { kind: 'appearance' }

@@ -31,16 +31,18 @@ export function PricingSheet({
   initialProvider,
   initialModel,
   initialPricing,
+  initialTab,
   onClose,
 }: {
   initialProvider?: string
   initialModel?: string
   initialPricing?: ModelPricingInfo | null
+  initialTab?: PricingTab
   onClose: () => void
 }) {
   const { session } = useStore()
   const display = usePricingDisplay()
-  const [tab, setTab] = useState<PricingTab>(initialModel ? 'model' : 'general')
+  const [tab, setTab] = useState<PricingTab>(initialTab || (initialModel ? 'model' : 'general'))
   const [data, setData] = useState<ModelPricingSettingsData | null>(null)
   const [busy, setBusy] = useState(false)
   const [fxBusy, setFxBusy] = useState(false)

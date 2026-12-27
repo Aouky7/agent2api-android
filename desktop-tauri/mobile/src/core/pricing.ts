@@ -18,6 +18,7 @@ export type ModelPricingInfo = {
     cacheRead?: number
     cacheWrite?: number
     cacheWrite1h?: number
+    tiers?: Array<{ above: number; input: number; output: number }>
     currency?: CurrencyCode
   } | null
   effective?: {
@@ -26,8 +27,12 @@ export type ModelPricingInfo = {
     cacheRead?: number
     cacheWrite?: number
     cacheWrite1h?: number
+    tiers?: Array<{ above: number; input: number; output: number }>
     currency?: CurrencyCode
   } | null
+  costMode?: 'auto' | 'price' | 'credit'
+  creditRate?: number | null
+  creditSource?: string | null
 }
 
 const STORAGE_KEY = 'agent2api.mobile.pricingDisplay'

@@ -736,6 +736,25 @@ export type ManageModel = {
   toolCallingMode?: string | null
   reasoningLevels?: string[] | null
   pricing?: import('./pricing').ModelPricingInfo | null
+  credits?: unknown
+  capabilities?: Record<string, unknown> | null
+  capOverrides?: unknown
+  capSources?: Record<string, unknown> | null
+  reasoningDefaultLevel?: unknown
+  reasoningFixedLevel?: unknown
+  reasoningBindingSupported?: unknown
+  reasoningSource?: unknown
+  modelsDevCanonical?: unknown
+  modelsDevLevelsProvider?: unknown
+  output_modalities?: string[]
+  visibility?: unknown
+  upstreamStatus?: string | null
+  refreshedAt?: number
+  protocol?: string
+  providerProtocol?: string
+  imagesEditStyle?: string
+  effectiveImagesEditStyle?: string
+  providerImagesEditStyle?: string
 }
 
 export type ManageMapping = {
@@ -745,12 +764,29 @@ export type ManageMapping = {
   enabled?: boolean
   isDefault?: boolean
   dangling?: boolean
+  reasoning?: string
+  ownedBy?: string | null
+  carried?: boolean
 }
 
 export type ManageView = {
   models?: ManageModel[]
   mappings?: ManageMapping[]
-  providers?: Array<{ provider?: string; providerLabel?: string }>
+  providers?: Array<{
+    provider?: string
+    providerLabel?: string
+    settingsAvailable?: boolean
+    count?: number
+    source?: string
+    refreshedAt?: number
+  }>
+  reasoningLevels?: string[]
+  autoEnableNewModels?: boolean
+  pricingSettings?: {
+    currency?: 'usd' | 'cny'
+    providerPricing?: Record<string, { priceRate?: number | null; rateWindows?: Array<{ start: string; end: string; rate: number; days?: number[] }> }>
+    fx?: { rate?: number; updatedAt?: number; stale?: boolean; fallback?: boolean }
+  } & Record<string, unknown>
 }
 
 export function fetchManageModels(signal?: AbortSignal): Promise<ManageView> {
@@ -765,8 +801,82 @@ export function setModelEnabled(payload: {
   return apiCall<ManageView>('/api/models/state', { method: 'POST', body: payload })
 }
 
-export function refreshModelsCatalog(): Promise<unknown> {
-  return apiCall('/api/models/refresh', { method: 'POST' })
+export type ModelRefreshItem = {
+  id?: string
+  provider: string
+  providerLabel?: string
+  accountId?: string
+  status: 'refreshed' | 'failed' | 'skipped' | string
+  message?: string
+  count?: number
+  refreshedAt?: number
+  fixed?: boolean
+  durationMs?: number
+}
+
+export type ModelRefreshResponse = {
+  results?: ModelRefreshItem[]
+  refreshed?: number
+  skipped?: number
+  failed?: number
+  runId?: string
+}
+
+export function refreshModelsCatalog(payload?: {
+  accounts?: Record<string, string>
+  providers?: string[]
+}): Promise<ModelRefreshResponse> {
+  return apiCall<ModelRefreshResponse>('/api/models/refresh', {
+    method: 'POST',
+    body: payload || {},
+  })
+}
+
+export function setModelStatesBatch(payload: {
+  provider: string
+  items: Array<{ id: string; enabled: boolean }>
+}): Promise<ManageView> {
+  return apiCall<ManageView>('/api/models/state/batch', { method: 'POST', body: payload })
+}
+
+export function setAutoEnableNewModels(autoEnableNewModels: boolean): Promise<ManageView> {
+  return apiCall<ManageView>('/api/models/auto-enable', {
+    method: 'POST',
+    body: { autoEnableNewModels },
+  })
+}
+
+export function addCustomModel(payload: { provider: string; id: string }): Promise<ManageView> {
+  return apiCall<ManageView>('/api/models/custom', { method: 'POST', body: payload })
+}
+
+export function removeCustomModel(payload: { provider: string; id: string }): Promise<ManageView> {
+  return apiCall<ManageView>('/api/models/custom/remove', { method: 'POST', body: payload })
+}
+
+export type CapabilityPatchValue = number | boolean | string[] | null
+
+export function setModelCapabilities(payload: {
+  provider: string
+  id: string
+  capabilities: Record<string, CapabilityPatchValue>
+}): Promise<ManageView> {
+  return apiCall<ManageView>('/api/models/capabilities', { method: 'POST', body: payload })
+}
+
+export function fetchCustomProviderUpstreamModels(
+  providerId: string,
+): Promise<{ models?: unknown[] }> {
+  return apiCall<{ models?: unknown[] }>('/api/custom-providers/fetch-models', {
+    method: 'POST',
+    body: { providerId },
+  })
+}
+
+export function removeCustomProviderById(
+  id: string,
+): Promise<{ removed?: number; accountsRemoved?: number; keysUpdated?: number; keysUnrestricted?: number }> {
+  return apiCall('/api/custom-providers/remove', { method: 'POST', body: { id } })
 }
 
 export function saveModelMapping(payload: {
@@ -774,6 +884,8 @@ export function saveModelMapping(payload: {
   target: string
   provider?: string
   enabled?: boolean
+  reasoning?: string | null
+  ownedBy?: string | null
   create?: boolean
 }): Promise<ManageView> {
   return apiCall<ManageView>('/api/models/mappings', { method: 'POST', body: payload })
@@ -795,6 +907,15 @@ export type CustomProviderModelRecord = {
   protocol?: string
   imagesEditStyle?: string
   capabilities?: Record<string, unknown>
+  effectiveCapabilities?: Record<string, unknown>
+  capOverrides?: unknown
+  capSources?: Record<string, unknown>
+  reasoningDefaultLevel?: unknown
+  reasoningFixedLevel?: unknown
+  reasoningBindingSupported?: unknown
+  reasoningSource?: unknown
+  modelsDevCanonical?: unknown
+  modelsDevLevelsProvider?: unknown
   supports_image_generation?: boolean
   supports_image_editing?: boolean
   supports_embeddings?: boolean
@@ -886,12 +1007,15 @@ export type ModelTestResponse = {
   duration_ms?: number
   firstByteMs?: number
   firstResponseMs?: number
+  ttfb_ms?: number | null
   accountId?: string
   account_id?: string
   accountName?: string
   account_name?: string
   provider?: string
   model?: string
+  upstream_model?: string | null
+  upstream_reasoning?: string | null
   protocol?: string
   reply?: string
   content?: string
@@ -899,6 +1023,9 @@ export type ModelTestResponse = {
   images?: ModelTestImage[]
   error?: string
   usage?: { promptTokens?: number; completionTokens?: number; totalTokens?: number }
+  prompt_tokens?: number
+  completion_tokens?: number
+  total_tokens?: number
 }
 
 export function testModelOnline(
@@ -907,6 +1034,12 @@ export function testModelOnline(
     model: string
     account_id?: string
     prompt?: string
+    system_prompt?: string
+    reasoning?: string
+    stream?: boolean
+    proxy?: string
+    timeout_secs?: number
+    test_id?: string
     size?: string
     images?: string[]
     protocol?:
@@ -920,10 +1053,145 @@ export function testModelOnline(
       | 'rerank'
       | 'decisions'
       | 'systemone'
+      | 'tts'
   },
   signal?: AbortSignal,
+  apiKey?: string,
 ): Promise<ModelTestResponse> {
-  return apiCall<ModelTestResponse>('/api/models/test', { method: 'POST', body: payload, signal })
+  return apiCall<ModelTestResponse>('/api/models/test', {
+    method: 'POST',
+    body: payload,
+    signal,
+    ...(apiKey ? { apiKey } : {}),
+  })
+}
+
+export function terminateModelTest(testId: string): Promise<unknown> {
+  return apiCall(`/api/stats/requests/terminate?id=${encodeURIComponent(testId)}`, {
+    method: 'POST',
+    body: {},
+  })
+}
+
+export function fetchModelAccessKeys(): Promise<{ keys?: unknown[]; routingGroups?: unknown[] }> {
+  return apiCall<{ keys?: unknown[]; routingGroups?: unknown[] }>('/api/model-access/keys')
+}
+
+/* ─── 模型行为指纹 ───────────────────────────────────────── */
+
+export type FingerprintVerdict =
+  | 'match'
+  | 'mismatch'
+  | 'drift'
+  | 'blind'
+  | 'not_model'
+  | 'unscorable'
+  | 'error'
+
+export type SavedFingerprintRecord = {
+  provider: string
+  model: string
+  verdict: FingerprintVerdict
+  top_model?: string
+  probability?: number | null
+  summary?: string
+  reference_model?: string | null
+  bank_built_at?: string
+  updated_at_ms?: number
+}
+
+export type FingerprintBankStatus = {
+  ready?: boolean
+  built_at?: string | null
+  model_count?: number
+  models?: Array<{ id: string; display_name: string; family?: string; family_name?: string }>
+  error?: string | null
+}
+
+export type FingerprintChallenge = {
+  id: string
+  expected_count: number
+  lang: string
+  prompt: string
+}
+
+export type FingerprintCandidate = {
+  model: string
+  display_name: string
+  family: string
+  family_name: string
+  score: number
+  probability: number | null
+  relative_share: number
+}
+
+export type FingerprintAnalysis = {
+  decision: 'scored' | 'partial' | 'not_model' | 'unscorable'
+  verdict: FingerprintVerdict
+  prediction: string
+  prediction_name: string
+  family_prediction?: string
+  family_prediction_name?: string
+  reference_model?: string | null
+  probability: number | null
+  probability_status?: string
+  can_supplement?: boolean
+  used_outputs: number
+  total_outputs: number
+  results?: FingerprintCandidate[]
+  summary: string
+  bank_built_at?: string
+  bank_model_count?: number
+}
+
+export function fetchFingerprintStatus(): Promise<{
+  status?: FingerprintBankStatus
+  sample_probe?: string
+}> {
+  return apiCall('/api/models/fingerprint/status')
+}
+
+export function refreshFingerprintBank(): Promise<{
+  updated?: boolean
+  message?: string
+  status?: FingerprintBankStatus
+}> {
+  return apiCall('/api/models/fingerprint/refresh', { method: 'POST', body: {} })
+}
+
+export function generateFingerprintChallenges(
+  count: number,
+  usedLengths?: number[],
+): Promise<{ challenges?: FingerprintChallenge[] }> {
+  return apiCall('/api/models/fingerprint/challenges', {
+    method: 'POST',
+    body: { count, ...(usedLengths?.length ? { used_lengths: usedLengths } : {}) },
+  })
+}
+
+export function analyzeFingerprint(payload: {
+  outputs: Array<{ text: string; expected_count: number }>
+  reference_model?: string | null
+}): Promise<{ analysis?: FingerprintAnalysis; status?: FingerprintBankStatus }> {
+  return apiCall('/api/models/fingerprint/analyze', { method: 'POST', body: payload })
+}
+
+export function fetchFingerprintRecords(): Promise<{
+  records?: SavedFingerprintRecord[]
+  bank_built_at?: string | null
+}> {
+  return apiCall('/api/models/fingerprint/records')
+}
+
+export function saveFingerprintRecord(record: SavedFingerprintRecord): Promise<unknown> {
+  return apiCall('/api/models/fingerprint/records', { method: 'POST', body: record })
+}
+
+export function deleteFingerprintRecord(payload: {
+  provider: string
+  model: string
+}): Promise<unknown> {
+  return apiCall('/api/models/fingerprint/records/delete', { method: 'POST', body: payload })
 }
 
 /* ─── 路由与候选队列 ─────────────────────────────────────── */
@@ -1161,6 +1429,8 @@ export type CustomProviderSummary = {
   urlSuffix?: string
   presetKey?: string
   enabled?: boolean
+  imagesEditStyle?: string
+  createdAt?: number
   headers?: Record<string, string>
   extraBody?: Record<string, unknown>
   extraBodyMode?: 'default' | 'override' | string
@@ -1174,6 +1444,12 @@ export function fetchCustomProviders(signal?: AbortSignal): Promise<{ providers?
 
 export function updateCustomProvider(patch: {
   id: string
+  name?: string
+  protocol?: string
+  baseUrl?: string
+  enabled?: boolean
+  urlSuffix?: string
+  imagesEditStyle?: string
   headers?: Record<string, string>
   extraBody?: Record<string, unknown>
   extraBodyMode?: 'default' | 'override'
