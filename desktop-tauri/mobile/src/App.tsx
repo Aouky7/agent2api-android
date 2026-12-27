@@ -14,6 +14,8 @@ import { DashboardView } from './views/DashboardView'
 import { KeyEditorSheet } from './views/ForwardingSheets'
 import { ModelTestSheet } from './views/models/ModelTestSheet'
 import { MappingsOverviewSheet } from './views/models/MappingsOverviewSheet'
+import { BatchTestSheet } from './views/models/BatchSheets'
+import { ModelTestCapsule } from './views/models/ModelTestCapsule'
 import { handleOverlayBack } from './core/back-layers'
 import { KeysView } from './views/KeysView'
 import { ModelsView } from './views/ModelsView'
@@ -61,6 +63,16 @@ function ActiveSheetHost() {
           model={sheet.model}
           initialMode={sheet.initialMode}
           initialAccountId={sheet.initialAccountId}
+          taskId={sheet.taskId}
+          onClose={close}
+        />
+      )
+    case 'batch-test':
+      return (
+        <BatchTestSheet
+          mode={sheet.mode || 'connectivity'}
+          models={sheet.models || []}
+          taskId={sheet.taskId}
           onClose={close}
         />
       )
@@ -213,6 +225,7 @@ export function App() {
       <MobileClaimVerificationNotice />
       <MobileTaskCaptchaNotice />
       <NavigationDock />
+      <ModelTestCapsule />
       <ActiveSheetHost />
       <ToastHost />
     </>

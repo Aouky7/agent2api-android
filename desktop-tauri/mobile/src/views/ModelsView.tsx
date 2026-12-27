@@ -17,7 +17,8 @@ import { store, useStore } from '../core/store'
 import { CommonScaffold, EmptyBlock, SegmentedControl, SearchField, TonalChip } from '../ui/components'
 import { GlyphIcon, ProviderAvatar } from '../ui/icons'
 import { AddModelSheet } from './models/AddModelSheet'
-import { BatchActionSheet, BatchTestSheet, sharedAliasConflict } from './models/BatchSheets'
+import { BatchActionSheet, sharedAliasConflict } from './models/BatchSheets'
+import { subscribeFingerprintSaved } from './models/test-tasks-store'
 import { FetchModelsSheet } from './models/FetchModelsSheet'
 import { FilterSortSheet, type PageSizeValue } from './models/FilterSortSheet'
 import {
@@ -101,7 +102,6 @@ export function ModelsView() {
   const [fetchModal, setFetchModal] = useState<{ autoFetch: boolean } | null>(null)
   const [addOpen, setAddOpen] = useState(false)
   const [batchActionOpen, setBatchActionOpen] = useState(false)
-  const [batchTestMode, setBatchTestMode] = useState<'connectivity' | 'fingerprint' | null>(null)
   const [detailRef, setDetailRef] = useState<{ provider: string; id: string; tab: DetailTab } | null>(null)
 
   const loadModels = useCallback(async (signal?: AbortSignal, showSpinner = false) => {
@@ -164,14 +164,23 @@ export function ModelsView() {
     void loadFingerprints()
   }, [loadFingerprints, server?.base])
 
+  // 后台指纹任务完成时实时更新卡片上的指纹徽章（即使弹窗已关闭）
+  useEffect(() => subscribeFingerprintSaved(rec => {
+    setFingerprints(prev => {
+      const next = new Map(prev)
+      next.set(`${rec.provider}\u0001${rec.model.toLowerCase()}`, rec)
+      return next
+    })
+  }), [])
+
   // 全局弹窗（测试 / 计价）关闭后重拉模型与指纹记录，让卡片价格、绑定与指纹胶囊立即刷新
   const prevGlobalSheet = useRef(sheet)
   useEffect(() => {
     const prev = prevGlobalSheet.current
     prevGlobalSheet.current = sheet
-    if (prev && !sheet && (prev.kind === 'model-test' || prev.kind === 'pricing')) {
+    if (prev && !sheet && (prev.kind === 'model-test' || prev.kind === 'batch-test' || prev.kind === 'pricing')) {
       void reload()
-      if (prev.kind === 'model-test') void loadFingerprints()
+      if (prev.kind === 'model-test' || prev.kind === 'batch-test') void loadFingerprints()
     }
   }, [sheet, reload, loadFingerprints])
 
@@ -551,11 +560,11 @@ export function ModelsView() {
             </div>
           </div>
           <div className='mm-batch-actions'>
-            <button type='button' className='fc-btn is-sm is-primary is-pill' onClick={() => setBatchTestMode('connectivity')}>
+            <button type='button' className='fc-btn is-sm is-primary is-pill' onClick={() => store.openSheet({ kind: 'batch-test', models: selectedModels, mode: 'connectivity' })}>
               <GlyphIcon name='bolt' size={12} />
               <span>{t('批量测试')}</span>
             </button>
-            <button type='button' className='fc-btn is-sm is-tonal is-pill' onClick={() => setBatchTestMode('fingerprint')}>
+            <button type='button' className='fc-btn is-sm is-tonal is-pill' onClick={() => store.openSheet({ kind: 'batch-test', models: selectedModels, mode: 'fingerprint' })}>
               {t('批量指纹')}
             </button>
             <button type='button' className='fc-btn is-sm is-pill' onClick={() => void quickBatchToggle(true)}>{t('批量启用')}</button>
@@ -810,20 +819,7 @@ export function ModelsView() {
         />
       ) : null}
 
-      {batchTestMode ? (
-        <BatchTestSheet
-          mode={batchTestMode}
-          models={selectedModels}
-          onRecordSaved={rec => {
-            setFingerprints(prev => {
-              const next = new Map(prev)
-              next.set(`${rec.provider}\u0001${rec.model.toLowerCase()}`, rec)
-              return next
-            })
-          }}
-          onClose={() => setBatchTestMode(null)}
-        />
-      ) : null}
+
 
       {detailRef && detailModel ? (
         <ModelDetailSheet

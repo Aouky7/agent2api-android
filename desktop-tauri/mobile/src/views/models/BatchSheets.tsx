@@ -1,16 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import {
-  terminateModelTest,
-  testModelOnline,
-  type ManageModel,
-  type SavedFingerprintRecord,
-} from '../../core/api'
-import { modelApiKeyAllowsTest, modelApiKeyLabel } from '../../../../ui-shared/model-api-key'
+import type { ManageModel } from '../../core/api'
 import { t } from '../../core/i18n'
 import { store } from '../../core/store'
 import { CommonCard, ConnectedButtonGroup, SectionHeader } from '../../ui/components'
 import { GlyphIcon } from '../../ui/icons'
-import { ensureFingerprintBankReady, fingerprintVerdictMeta, makeTestId, runFingerprintProbe } from './fingerprint-runner'
+import { fingerprintVerdictMeta } from './fingerprint-runner'
 import {
   bindingsOf,
   CUSTOM_MODEL_PROTOCOLS,
@@ -20,8 +14,16 @@ import {
   reasoningCandidates,
   sameId,
 } from './model-domain'
-import { defaultPromptForProtocol, defaultProtocolForModel, pickApiKeyFor, setLastConnTest, useModelApiKeys } from './model-test-utils'
 import type { useModelMutations } from './useModelMutations'
+import { useModelApiKeys } from './model-test-utils'
+import {
+  abortTask,
+  getTask,
+  minimizeTask,
+  startBatchTask,
+  useTasksSnapshot,
+  type BatchRowState,
+} from './test-tasks-store'
 import { AppModal, ConfirmSheet, InlinePicker, ReasoningLevelEditor } from './shared'
 
 export type BatchTarget = {
@@ -282,218 +284,73 @@ export function BatchActionSheet({
   )
 }
 
-/* ─── 批量测试（连通 / 指纹） ─────────────────────────────── */
-
-type TestRowState = {
-  status: 'queued' | 'running' | 'ok' | 'fail' | 'skipped' | 'done'
-  round?: number
-  totalRounds?: number
-  durationMs?: number
-  verdict?: string
-  topModel?: string
-  probability?: number | null
-  detail?: string
-}
+/* ─── 批量测试（连通 / 指纹，支持后台运行与胶囊还原） ─────────── */
 
 export function BatchTestSheet({
   mode,
   models,
-  onRecordSaved,
+  taskId: initialTaskId,
   onClose,
 }: {
   mode: 'connectivity' | 'fingerprint'
   models: ManageModel[]
-  onRecordSaved?: (record: SavedFingerprintRecord) => void
+  taskId?: string
   onClose: () => void
 }) {
   const { keys } = useModelApiKeys()
-  const [concurrency, setConcurrency] = useState<number>(mode === 'fingerprint' ? 2 : 3)
-  const [running, setRunning] = useState(false)
-  const [started, setStarted] = useState(false)
-  const [rows, setRows] = useState<Record<string, TestRowState>>(() => {
-    const init: Record<string, TestRowState> = {}
-    for (const m of models) {
-      const skip = mode === 'fingerprint' && isNonChatModel(m)
-      init[`${m.provider}\u0001${modelRowId(m)}`] = skip
-        ? { status: 'skipped', detail: t('非对话模型不支持指纹检测') }
-        : { status: 'queued' }
-    }
-    return init
-  })
-  const abortRef = useRef<AbortController | null>(null)
-  const cancelRef = useRef(false)
-  const testIdsRef = useRef<Set<string>>(new Set())
+  const { tasks } = useTasksSnapshot()
+  const [taskId, setTaskId] = useState<string | undefined>(initialTaskId)
+  const [concurrency, setConcurrency] = useState<number>(getTask(initialTaskId)?.concurrency || (mode === 'fingerprint' ? 2 : 3))
 
-  const updateRow = (key: string, patch: Partial<TestRowState>) => {
-    setRows(prev => ({ ...prev, [key]: { ...(prev[key] || { status: 'queued' }), ...patch } }))
-  }
-
-  const stopAll = () => {
-    cancelRef.current = true
-    abortRef.current?.abort()
-    for (const id of testIdsRef.current) void terminateModelTest(id).catch(() => {})
-  }
+  const task = tasks.find(item => item.id === taskId)
+  const taskIdRef = useRef(taskId)
+  taskIdRef.current = taskId
 
   useEffect(() => {
     return () => {
-      cancelRef.current = true
-      abortRef.current?.abort()
-      for (const id of testIdsRef.current) void terminateModelTest(id).catch(() => {})
+      const id = taskIdRef.current
+      if (!id) return
+      const t = getTask(id)
+      if (t && t.status === 'running' && !t.minimized) minimizeTask(id)
     }
   }, [])
 
-  const runBatch = async () => {
-    if (running) return
-    setRunning(true)
-    setStarted(true)
-    cancelRef.current = false
-    const ac = new AbortController()
-    abortRef.current = ac
-    let bankBuiltAt = ''
-    if (mode === 'fingerprint') {
-      const bank = await ensureFingerprintBankReady()
-      if (!bank.ready) {
-        store.toast(bank.error || t('参考指纹库未就绪，无法批量检测'), 'danger')
-        setRunning(false)
-        return
-      }
-      bankBuiltAt = bank.builtAt
-    }
-    const queue = models.filter(m => !(mode === 'fingerprint' && isNonChatModel(m)))
-    let cursor = 0
-    const workers = Array.from({ length: Math.max(1, Math.min(5, concurrency)) }, async () => {
-      while (cursor < queue.length) {
-        if (cancelRef.current || ac.signal.aborted) return
-        const item = queue[cursor++]
-        const key = `${item.provider}\u0001${modelRowId(item)}`
-        const pid = item.provider || ''
-        const mid = modelRowId(item)
-        const apiKey = pickApiKeyFor(keys, pid, mid)
-        if (apiKey) {
-          // 找到对应 key 做范围预检（仅在已知 keys 列表时检查，未知默认 Key 直接发）
-          const matched = keys.find(k => k.key === apiKey)
-          if (matched && !modelApiKeyAllowsTest(matched, mid, pid)) {
-            updateRow(key, { status: 'fail', detail: t('网关 Key 不包含该模型/提供商权限') })
-            continue
-          }
-        }
-        if (mode === 'connectivity') {
-          updateRow(key, { status: 'running' })
-          setLastConnTest(pid, mid, { state: 'testing', at: Date.now() })
-          const proto = defaultProtocolForModel(item)
-          const testId = makeTestId()
-          testIdsRef.current.add(testId)
-          try {
-            const res = await testModelOnline(
-              {
-                provider: pid,
-                model: mid,
-                prompt: defaultPromptForProtocol(proto),
-                protocol: proto,
-                stream: false,
-                timeout_secs: 90,
-                test_id: testId,
-              },
-              ac.signal,
-              apiKey || undefined,
-            )
-            testIdsRef.current.delete(testId)
-            if (cancelRef.current) return
-            const st = Number(res.status) || 0
-            const ok = !res.error && res.success !== false && (st === 0 || (st >= 200 && st < 300))
-            updateRow(key, {
-              status: ok ? 'ok' : 'fail',
-              durationMs: Number(res.duration_ms || res.durationMs) || undefined,
-              detail: ok ? (res.reply || '').slice(0, 60) : (res.error || `HTTP ${st}`).slice(0, 100),
-            })
-            setLastConnTest(pid, mid, ok
-              ? { state: 'ok', durationMs: Number(res.duration_ms || res.durationMs) || undefined, at: Date.now() }
-              : { state: 'fail', status: st || undefined, error: res.error || '', at: Date.now() })
-          } catch (err) {
-            testIdsRef.current.delete(testId)
-            if (cancelRef.current) return
-            const msg = err instanceof Error ? err.message : '请求失败'
-            updateRow(key, { status: 'fail', detail: msg.slice(0, 120) })
-            setLastConnTest(pid, mid, { state: 'fail', error: msg, at: Date.now() })
-          }
-        } else {
-          updateRow(key, { status: 'running', round: 0, totalRounds: 3 })
-          try {
-            const out = await runFingerprintProbe({
-              provider: pid,
-              model: mid,
-              rounds: 3,
-              referenceModel: null,
-              apiKey: apiKey || undefined,
-              signal: ac.signal,
-              isCancelled: () => cancelRef.current,
-              registerTestId: id => testIdsRef.current.add(id),
-              onProgress: (done, total) => {
-                if (!cancelRef.current) updateRow(key, { round: done, totalRounds: total })
-              },
-            })
-            if (cancelRef.current) return
-            const meta = fingerprintVerdictMeta(out.analysis.verdict)
-            updateRow(key, {
-              status: 'done',
-              verdict: out.analysis.verdict,
-              topModel: out.analysis.prediction_name || out.analysis.prediction,
-              probability: out.analysis.probability,
-              detail: out.analysis.summary,
-            })
-            if (out.record) onRecordSaved?.(out.record)
-            else if (bankBuiltAt) {
-              // record 持久化失败时仍更新本地展示
-              onRecordSaved?.({
-                provider: pid,
-                model: mid,
-                verdict: out.analysis.verdict,
-                top_model: out.analysis.prediction_name || out.analysis.prediction,
-                probability: out.analysis.probability,
-                summary: out.analysis.summary,
-                bank_built_at: bankBuiltAt,
-                updated_at_ms: Date.now(),
-              })
-            }
-            void meta
-          } catch (err) {
-            if (cancelRef.current) return
-            updateRow(key, { status: 'fail', detail: err instanceof Error ? err.message.slice(0, 140) : '检测失败' })
-          }
-        }
-      }
-    })
-    await Promise.all(workers)
-    if (!cancelRef.current) store.toast(t('批量测试完成'), 'success')
-    setRunning(false)
-  }
+  const targetModels = task?.models || models
+  const curMode = task?.mode || mode
+  const running = task?.status === 'running'
 
-  const stats = useMemo(() => {
-    const list = Object.values(rows)
-    return {
-      total: list.length,
-      running: list.filter(r => r.status === 'running').length,
-      ok: list.filter(r => r.status === 'ok' || (r.status === 'done' && ['match', 'blind'].includes(r.verdict || ''))).length,
-      done: list.filter(r => r.status === 'done').length,
-      fail: list.filter(r => r.status === 'fail').length,
-      skipped: list.filter(r => r.status === 'skipped').length,
+  const rowsMap: Record<string, BatchRowState> = task?.rows || Object.fromEntries(targetModels.map(m => {
+    const key = `${m.provider || ''}\u0001${modelRowId(m)}`
+    return [key, { status: 'queued' as const }]
+  }))
+
+  const list = Object.values(rowsMap)
+  const runningCount = list.filter(r => r.status === 'running').length
+  const okCount = list.filter(r => r.status === 'ok').length
+  const doneCount = list.filter(r => r.status === 'done').length
+  const failCount = list.filter(r => r.status === 'fail').length
+  const skipCount = list.filter(r => r.status === 'skipped').length
+
+  const handleStart = () => {
+    const id = startBatchTask({ models: targetModels, mode: curMode, concurrency, keys })
+    if (!id) {
+      store.toast(t('已有批量测试正在后台运行，请先在顶部测试胶囊完成或停止它'), 'info')
+      return
     }
-  }, [rows])
+    setTaskId(id)
+  }
 
   return (
     <AppModal
-      title={mode === 'connectivity' ? t('批量连通测试（{n}）', { n: models.length }) : t('批量行为指纹（{n}）', { n: models.length })}
-      onClose={() => {
-        if (running) stopAll()
-        onClose()
-      }}
+      title={curMode === 'connectivity' ? t('批量连通测试（{n}）', { n: targetModels.length }) : t('批量行为指纹（{n}）', { n: targetModels.length })}
+      onClose={onClose}
       actions={
-        running ? (
-          <button type='button' className='fc-btn is-danger is-sm is-pill' onClick={stopAll}>{t('停止')}</button>
+        running && task ? (
+          <button type='button' className='fc-btn is-danger is-sm is-pill' onClick={() => abortTask(task.id)}>{t('停止')}</button>
         ) : (
-          <button type='button' className='fc-btn is-primary is-sm is-pill' onClick={() => void runBatch()}>
+          <button type='button' className='fc-btn is-primary is-sm is-pill' onClick={handleStart}>
             <GlyphIcon name='bolt' size={13} />
-            <span>{started ? t('重跑全部') : t('开始测试')}</span>
+            <span>{task ? t('重跑全部') : t('开始测试')}</span>
           </button>
         )
       }
@@ -512,31 +369,40 @@ export function BatchTestSheet({
               ]}
             />
           </div>
-          {started ? (
+          {task ? (
             <div className='mm-hint'>
-              {mode === 'connectivity'
-                ? t('共 {n} 个 · 进行中 {r} · 通过 {ok} · 失败 {f} · 跳过 {s}', { n: stats.total, r: stats.running, ok: stats.ok, f: stats.fail, s: stats.skipped })
-                : t('共 {n} 个 · 进行中 {r} · 完成 {d}（一致 {ok}）· 失败 {f} · 跳过 {s}', { n: stats.total, r: stats.running, d: stats.done, ok: stats.ok, f: stats.fail, s: stats.skipped })}
+              {curMode === 'connectivity'
+                ? t('共 {n} 个 · 进行中 {r} · 通过 {ok} · 失败 {f} · 跳过 {s}', { n: targetModels.length, r: runningCount, ok: okCount, f: failCount, s: skipCount })
+                : t('共 {n} 个 · 进行中 {r} · 完成 {d} · 失败 {f} · 跳过 {s}', { n: targetModels.length, r: runningCount, d: doneCount, f: failCount, s: skipCount })}
             </div>
           ) : null}
         </div>
       }
     >
-      {!started ? (
+      {!task ? (
         <div className='mm-fp-banner'>
           {mode === 'connectivity'
-            ? t('将对选中的 {n} 个模型逐个发送一次真实最小请求（消耗上游额度），测试期间可点「停止」取消在途请求。', { n: models.length })
-            : t('将对选中的可对话模型逐个执行 3 轮盲测探针并与本地参考库比对，结果会自动写入指纹列。非对话模型会自动跳过。')}
+            ? t('将对选中的 {n} 个模型逐个发送真实测试请求（消耗上游额度）。开始后关闭弹窗会在后台继续，可随时从模型页顶部状态胶囊找回。', { n: models.length })
+            : t('将对选中的可对话模型逐个执行 3 轮盲测探针并与本地参考库比对，结果自动写入指纹列；非对话模型自动跳过。开始后支持后台运行。')}
         </div>
+      ) : running ? (
+        <div className='mm-fp-banner' style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <span>{task.progressLabel || t('后台测试运行中…')}</span>
+          <button type='button' className='fc-btn is-tonal is-sm' onClick={() => { minimizeTask(task.id); onClose() }}>
+            {t('后台运行并收起')}
+          </button>
+        </div>
+      ) : task.cancelled || task.outcome === 'neutral' ? (
+        <div className='mm-fp-banner'>{t('批量测试已手动停止，已完成的结果保留如下，可点击「重跑全部」重新测试。')}</div>
       ) : null}
 
-      {models.map(m => {
-        const key = `${m.provider}\u0001${modelRowId(m)}`
-        const st = rows[key] || { status: 'queued' as const }
+      {targetModels.map(m => {
+        const key = `${m.provider || ''}\u0001${modelRowId(m)}`
+        const st = rowsMap[key] || { status: 'queued' as const }
         const statusChip = (() => {
           switch (st.status) {
-            case 'queued': return <span className='mm-mini-tag'>{t('排队中')}</span>
-            case 'running': return <span className='mm-mini-tag is-blue'>{mode === 'fingerprint' ? `探针 ${st.round || 0}/${st.totalRounds || 3}` : t('测试中…')}</span>
+            case 'queued': return <span className='mm-mini-tag'>{task ? t('排队中') : t('待测试')}</span>
+            case 'running': return <span className='mm-mini-tag is-blue'>{curMode === 'fingerprint' ? `探针 ${st.round || 0}/${st.totalRounds || 3}` : t('测试中…')}</span>
             case 'ok': return <span className='mm-mini-tag is-green'>✓ {st.durationMs ? `${(st.durationMs / 1000).toFixed(2)}s` : t('可用')}</span>
             case 'fail': return <span className='mm-mini-tag is-red'>{t('失败')}</span>
             case 'skipped': return <span className='mm-mini-tag'>{t('跳过')}</span>

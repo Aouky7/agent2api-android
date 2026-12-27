@@ -4,19 +4,15 @@ import {
   fetchFingerprintRecords,
   fetchFingerprintStatus,
   refreshFingerprintBank,
-  terminateModelTest,
-  testModelOnline,
-  type FingerprintAnalysis,
   type FingerprintBankStatus,
   type ManageModel,
-  type ModelTestResponse,
   type SavedFingerprintRecord,
 } from '../../core/api'
 import { modelApiKeyAllowsTest, modelApiKeyLabel } from '../../../../ui-shared/model-api-key'
 import { formatDuration, providerDisplayName } from '../../core/format'
 import { t } from '../../core/i18n'
 import { store, useStore } from '../../core/store'
-import { BottomSheet, CommonCard, CommonSwitch, ConnectedButtonGroup, SectionHeader, SegmentedControl, TonalChip } from '../../ui/components'
+import { BottomSheet, CommonCard, CommonSwitch, ConnectedButtonGroup, SegmentedControl, TonalChip } from '../../ui/components'
 import { GlyphIcon, ProviderAvatar } from '../../ui/icons'
 import {
   DEFAULT_MOBILE_IMAGE_EDIT_PROMPT,
@@ -24,16 +20,25 @@ import {
   ModelTestImageParams,
   ModelTestImageResults,
 } from '../ModelTestImageView'
-import { fingerprintVerdictMeta, makeTestId, runFingerprintProbe } from './fingerprint-runner'
+import { fingerprintVerdictMeta } from './fingerprint-runner'
 import { isNonChatModel } from './model-domain'
 import {
   defaultPromptForProtocol,
   defaultProtocolForModel,
   pickApiKeyFor,
-  setLastConnTest,
   useModelApiKeys,
   type TestProtocol,
 } from './model-test-utils'
+import {
+  abortTask,
+  clearTaskRecord,
+  findRunningSingleTaskForModel,
+  getTask,
+  minimizeTask,
+  type TestTask,
+  startSingleTask,
+  useTasksSnapshot,
+} from './test-tasks-store'
 import { InlinePicker } from './shared'
 
 type ProtocolOption = { id: TestProtocol; label: string }
@@ -42,19 +47,22 @@ export function ModelTestSheet({
   model,
   initialMode = 'connectivity',
   initialAccountId = '',
+  taskId,
   onClose,
 }: {
   model: ManageModel
   initialMode?: 'connectivity' | 'fingerprint'
   initialAccountId?: string
+  taskId?: string
   onClose: () => void
 }) {
   const { session } = useStore()
+  const { tasks } = useTasksSnapshot()
   const modelId = model.id || model.name || ''
   const provider = model.provider || ''
   const nonChat = isNonChatModel(model)
   const [mode, setMode] = useState<'connectivity' | 'fingerprint'>(
-    initialMode === 'fingerprint' && !nonChat ? 'fingerprint' : 'connectivity',
+    taskId ? (getTask(taskId)?.mode || initialMode) : (initialMode === 'fingerprint' && !nonChat ? 'fingerprint' : 'connectivity'),
   )
 
   const isImage = model.kind === 'image'
@@ -85,13 +93,14 @@ export function ModelTestSheet({
     ]
   }, [isImage, supportsGen, supportsEdit, model.kind, model.supports_embeddings, model.supports_rerank, model.supports_decisions])
 
-  const [protocol, setProtocol] = useState<TestProtocol>(() => {
+  const initialProto = useMemo(() => {
     const d = defaultProtocolForModel(model)
-    const opts = protocolOptions
-    if (opts.some(o => o.id === d)) return d
-    return opts[0]?.id || 'chat_completions'
-  })
-  const [prompt, setPrompt] = useState(() => defaultPromptForProtocol(protocol))
+    return protocolOptions.some(o => o.id === d) ? d : (protocolOptions[0]?.id || 'chat_completions')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [provider, modelId])
+
+  const [protocol, setProtocol] = useState<TestProtocol>(initialProto)
+  const [prompt, setPrompt] = useState(() => defaultPromptForProtocol(initialProto))
   const [systemPrompt, setSystemPrompt] = useState('')
   const [reasoning, setReasoning] = useState('')
   const [stream, setStream] = useState(true)
@@ -101,8 +110,80 @@ export function ModelTestSheet({
   const [accountId, setAccountId] = useState(initialAccountId)
   const [apiKeyId, setApiKeyId] = useState('__auto__')
   const [showAdvanced, setShowAdvanced] = useState(false)
+  const [roundsCount, setRoundsCount] = useState<number>(3)
+  const [refModel, setRefModel] = useState('')
 
   const { keys, loading: keysLoading } = useModelApiKeys()
+
+  // 附加的后台任务 id（每个页签各记各的）
+  const [connTaskId, setConnTaskId] = useState<string | undefined>(() => {
+    if (taskId && getTask(taskId)?.mode === 'connectivity') return taskId
+    return findRunningSingleTaskForModel(provider, modelId, 'connectivity')?.id
+  })
+  const [fpTaskId, setFpTaskId] = useState<string | undefined>(() => {
+    if (taskId && getTask(taskId)?.mode === 'fingerprint') return taskId
+    return findRunningSingleTaskForModel(provider, modelId, 'fingerprint')?.id
+  })
+
+  const connTask = tasks.find(item => item.id === connTaskId)
+  const fpTask = tasks.find(item => item.id === fpTaskId)
+
+  function applyParamsInner(p: NonNullable<TestTask['params']>) {
+    if (p.protocol) setProtocol(p.protocol)
+    if (p.prompt !== undefined) setPrompt(p.prompt)
+    if (p.systemPrompt !== undefined) setSystemPrompt(p.systemPrompt)
+    if (p.reasoning !== undefined) setReasoning(p.reasoning)
+    if (p.stream !== undefined) setStream(p.stream)
+    if (p.timeoutSecs !== undefined) setTimeoutText(String(p.timeoutSecs))
+    if (p.imageSize !== undefined) setSize(p.imageSize)
+    if (p.rounds !== undefined) setRoundsCount(p.rounds)
+    if (p.referenceModel !== undefined && p.referenceModel !== null) setRefModel(p.referenceModel)
+    if (p.accountId !== undefined) setAccountId(p.accountId)
+  }
+
+  // 外部从胶囊指定 taskId 进来时还原参数
+  useEffect(() => {
+    if (!taskId) return
+    const task = getTask(taskId)
+    if (!task || task.provider !== provider || (task.model.id || '') !== modelId) return
+    setMode(task.mode)
+    if (task.params) applyParamsInner(task.params)
+    if (task.mode === 'connectivity') setConnTaskId(task.id)
+    else setFpTaskId(task.id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [taskId, provider, modelId])
+
+  // 组件卸载（X / 遮罩 / 硬件返回键 / 切页）不中止任务：把仍在运行的任务最小化到顶部胶囊
+  const attachedIdsRef = useRef<Array<string | undefined>>([connTaskId, fpTaskId])
+  attachedIdsRef.current = [connTaskId, fpTaskId]
+  useEffect(() => {
+    return () => {
+      for (const id of attachedIdsRef.current) {
+        const task = id ? getTask(id) : undefined
+        if (task && task.status === 'running' && !task.minimized) minimizeTask(id!)
+      }
+    }
+  }, [])
+
+  // 切换关联模型时重置草稿（首屏不执行，避免覆盖刚还原的任务参数）
+  const prevModelKeyRef = useRef(`${provider}\u0001${modelId}`)
+  useEffect(() => {
+    const key = `${provider}\u0001${modelId}`
+    if (prevModelKeyRef.current === key) return
+    prevModelKeyRef.current = key
+    setProtocol(initialProto)
+    setPrompt(defaultPromptForProtocol(initialProto))
+    setSystemPrompt('')
+    setReasoning('')
+    setStream(true)
+    setTimeoutText('180')
+    setSize('')
+    setRefImages([])
+    const rc = findRunningSingleTaskForModel(provider, modelId, 'connectivity')
+    const rf = findRunningSingleTaskForModel(provider, modelId, 'fingerprint')
+    setConnTaskId(rc?.id)
+    setFpTaskId(rf?.id)
+  }, [provider, modelId, initialProto])
 
   const providerAccounts = useMemo(() => {
     const all = (session?.accounts?.accounts || []) as Array<{ id: string; provider?: string; name?: string; displayName?: string; nickname?: string; email?: string; enabled?: boolean }>
@@ -127,117 +208,12 @@ export function ModelTestSheet({
     ...allowedKeys.map(k => ({ value: k.id, label: modelApiKeyLabel(k) || k.id, subtitle: k.source === 'env' ? '环境变量 Key' : undefined })),
   ], [allowedKeys, keysLoading])
 
-  /* ── 连通测试状态 ── */
-  const [connBusy, setConnBusy] = useState(false)
-  const [connResult, setConnResult] = useState<ModelTestResponse | null>(null)
-  const abortRef = useRef<AbortController | null>(null)
-  const activeTestIds = useRef<Set<string>>(new Set())
-  const mountedRef = useRef(true)
-
-  const cancelInFlight = () => {
-    abortRef.current?.abort()
-    for (const id of activeTestIds.current) {
-      void terminateModelTest(id).catch(() => {})
-    }
-    activeTestIds.current.clear()
-  }
-
-  useEffect(() => {
-    mountedRef.current = true
-    return () => {
-      mountedRef.current = false
-      cancelInFlight()
-    }
-  }, [])
-
-  useEffect(() => {
-    setProtocol(protocolOptions.some(o => o.id === defaultProtocolForModel(model)) ? defaultProtocolForModel(model) : (protocolOptions[0]?.id || 'chat_completions'))
-    setPrompt(defaultPromptForProtocol(defaultProtocolForModel(model)))
-    setResultReset()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [provider, modelId])
-
-  function setResultReset() {
-    setConnResult(null)
-    setSize('')
-    setRefImages([])
-  }
-
-  const isImageEdit = protocol === 'images_edits'
-  const isImageProto = protocol === 'images_generations' || protocol === 'images_edits'
-  const resolvedStream = isImageProto || protocol === 'embeddings' || protocol === 'rerank' || protocol === 'decisions' || protocol === 'systemone' ? false : stream
-
-  const handleRunConn = async () => {
-    if (connBusy) return
-    if (protocol === 'images_edits' && !refImages.length) {
-      setConnResult({ error: '图片编辑需要至少选择 1 张参考图' })
-      return
-    }
-    const ac = new AbortController()
-    abortRef.current = ac
-    const testId = makeTestId()
-    activeTestIds.current.add(testId)
-    setConnBusy(true)
-    setConnResult(null)
-    setLastConnTest(provider, modelId, { state: 'testing', at: Date.now() })
-    try {
-      const timeoutSecs = Math.max(10, Math.min(600, Number(timeoutText) || 180))
-      const apiKey = pickApiKeyFor(keys, provider, modelId, apiKeyId)
-      const res = await testModelOnline(
-        {
-          provider,
-          model: modelId,
-          ...(accountId ? { account_id: accountId } : {}),
-          prompt: prompt.trim() || defaultPromptForProtocol(protocol),
-          ...(systemPrompt.trim() ? { system_prompt: systemPrompt.trim() } : {}),
-          ...(reasoning.trim() ? { reasoning: reasoning.trim() } : {}),
-          stream: resolvedStream,
-          protocol,
-          timeout_secs: timeoutSecs,
-          test_id: testId,
-          ...(isImageProto && size ? { size } : {}),
-          ...(isImageEdit ? { images: refImages } : {}),
-        },
-        ac.signal,
-        apiKey || undefined,
-      )
-      if (!mountedRef.current) return
-      setConnResult(res)
-      const status = Number(res.status) || 0
-      const ok = !res.error && res.success !== false && (status === 0 || (status >= 200 && status < 300))
-      setLastConnTest(provider, modelId, ok
-        ? { state: 'ok', durationMs: Number(res.duration_ms || res.durationMs) || undefined, at: Date.now() }
-        : { state: 'fail', status: status || undefined, error: res.error || '', at: Date.now() })
-    } catch (err) {
-      if (!mountedRef.current) return
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        setConnResult({ error: '已手动中止测试' })
-        setLastConnTest(provider, modelId, { state: 'fail', error: '已中止', at: Date.now() })
-      } else {
-        const msg = err instanceof Error ? err.message : '请求失败'
-        setConnResult({ error: msg })
-        setLastConnTest(provider, modelId, { state: 'fail', error: msg, at: Date.now() })
-      }
-    } finally {
-      activeTestIds.current.delete(testId)
-      if (mountedRef.current) setConnBusy(false)
-    }
-  }
-
-  /* ── 指纹检测状态 ── */
+  /* ── 参考库与持久化记录（用于未跑任务时的展示） ── */
   const [bankStatus, setBankStatus] = useState<FingerprintBankStatus | null>(null)
   const [bankBusy, setBankBusy] = useState(false)
   const [bankErr, setBankErr] = useState('')
   const [savedRecord, setSavedRecord] = useState<SavedFingerprintRecord | null>(null)
   const [recordLoaded, setRecordLoaded] = useState(false)
-  const [roundsCount, setRoundsCount] = useState<number>(3)
-  const [refModel, setRefModel] = useState('')
-  const [fpBusy, setFpBusy] = useState(false)
-  const [fpProgress, setFpProgress] = useState('')
-  const [fpAnalysis, setFpAnalysis] = useState<FingerprintAnalysis | null>(null)
-  const [fpRounds, setFpRounds] = useState<Array<{ text: string; expected_count: number }>>([])
-  const [fpError, setFpError] = useState('')
-  const cancelledRef = useRef(false)
   const [confirmClearFp, setConfirmClearFp] = useState(false)
 
   useEffect(() => {
@@ -245,9 +221,7 @@ export function ModelTestSheet({
     let cancelled = false
     setBankErr('')
     fetchFingerprintStatus()
-      .then(res => {
-        if (!cancelled) setBankStatus(res?.status || null)
-      })
+      .then(res => { if (!cancelled) setBankStatus(res?.status || null) })
       .catch(() => {})
     fetchFingerprintRecords()
       .then(res => {
@@ -274,54 +248,82 @@ export function ModelTestSheet({
     }
   }
 
-  const handleRunFp = async () => {
-    if (fpBusy || nonChat) return
-    const ac = new AbortController()
-    abortRef.current = ac
-    cancelledRef.current = false
-    setFpBusy(true)
-    setFpError('')
-    setFpProgress('正在准备参考指纹库…')
-    setFpAnalysis(null)
-    try {
-      const ready = await runFingerprintProbe({
-        provider,
-        model: modelId,
-        rounds: roundsCount,
-        referenceModel: refModel.trim() || null,
-        accountId: accountId || undefined,
-        apiKey: pickApiKeyFor(keys, provider, modelId, apiKeyId) || undefined,
-        signal: ac.signal,
-        isCancelled: () => cancelledRef.current,
-        registerTestId: id => activeTestIds.current.add(id),
-        onProgress: (done, total, phase) => {
-          if (mountedRef.current) setFpProgress(`${phase}${total ? `（${Math.min(done, total)}/${total}）` : ''}`)
-        },
-      })
-      if (!mountedRef.current) return
-      setFpAnalysis(ready.analysis)
-      setFpRounds(ready.rounds)
-      if (ready.record) setSavedRecord(ready.record)
-    } catch (err) {
-      if (!mountedRef.current) return
-      if (err instanceof DOMException && err.name === 'AbortError') setFpError(t('已取消本次指纹检测'))
-      else setFpError(err instanceof Error ? err.message : t('指纹检测失败'))
-    } finally {
-      if (mountedRef.current) setFpBusy(false)
-    }
-  }
-
   const handleClearFp = async () => {
     try {
       await deleteFingerprintRecord({ provider, model: modelId })
       setSavedRecord(null)
-      setFpAnalysis(null)
+      if (fpTask) clearTaskRecord(fpTask.id)
       setConfirmClearFp(false)
-      storeToast(t('已清除该模型的指纹记录'))
+      store.toast(t('已清除该模型的指纹记录'), 'success')
     } catch (err) {
-      storeToast(err instanceof Error ? err.message : t('清除失败'), 'danger')
+      store.toast(err instanceof Error ? err.message : t('清除失败'), 'danger')
     }
   }
+
+  const handleStartConn = () => {
+    if (connTask?.status === 'running') return
+    if (protocol === 'images_edits' && !refImages.length) {
+      store.toast(t('图片编辑需要至少选择 1 张参考图'), 'danger')
+      return
+    }
+    const timeoutSecs = Math.max(10, Math.min(600, Number(timeoutText) || 180))
+    const newId = startSingleTask({
+      model,
+      mode: 'connectivity',
+      params: {
+        protocol,
+        accountId: accountId || undefined,
+        apiKey: pickApiKeyFor(keys, provider, modelId, apiKeyId) || undefined,
+        prompt: prompt.trim() || defaultPromptForProtocol(protocol),
+        systemPrompt: systemPrompt.trim() || undefined,
+        reasoning: reasoning.trim() || undefined,
+        stream,
+        timeoutSecs,
+        imageSize: size || undefined,
+        refImages,
+      },
+    })
+    if (!newId) {
+      store.toast(t('同时运行的模型测试已达上限（5 个），请先在顶部测试胶囊中止部分任务'), 'info')
+      return
+    }
+    setConnTaskId(newId)
+  }
+
+  const handleStartFp = () => {
+    if (fpTask?.status === 'running') return
+    const newId = startSingleTask({
+      model,
+      mode: 'fingerprint',
+      params: {
+        rounds: roundsCount,
+        referenceModel: refModel.trim() || null,
+        accountId: accountId || undefined,
+        apiKey: pickApiKeyFor(keys, provider, modelId, apiKeyId) || undefined,
+      },
+    })
+    if (!newId) {
+      store.toast(t('同时运行的模型测试已达上限（5 个），请先中止其他任务'), 'danger')
+      return
+    }
+    setFpTaskId(newId)
+  }
+
+  const connBusy = connTask?.status === 'running'
+  const connResult = connTask?.result || null
+  const connStatus = Number(connResult?.status) || 0
+  const connOk = Boolean(connResult && !connResult.error && connResult.success !== false && (connStatus === 0 || (connStatus >= 200 && connStatus < 300)))
+  const durationMs = connResult?.duration_ms ?? connResult?.durationMs
+  const ttfbMs = connResult?.ttfb_ms ?? connResult?.firstByteMs ?? connResult?.firstResponseMs
+  const images = Array.isArray(connResult?.images) ? connResult.images : []
+  const replyText = connResult?.reply || connResult?.content || ''
+  const connErrorText = connTask?.error || connResult?.error || ''
+
+  const fpBusy = fpTask?.status === 'running'
+  const fpAnalysis = fpTask?.analysis || null
+  const fpRounds = fpTask?.rounds || []
+  const fpError = fpTask?.error || ''
+  const displayRecord = fpTask?.record || savedRecord
 
   const bankModels = bankStatus?.models || []
   const refOptions = useMemo(() => [
@@ -329,32 +331,16 @@ export function ModelTestSheet({
     ...bankModels.map(m => ({ value: m.id, label: m.display_name || m.id, subtitle: m.family_name || m.family || m.id })),
   ], [bankModels])
 
-  const connStatus = Number(connResult?.status) || 0
-  const connOk = Boolean(connResult && !connResult.error && connResult.success !== false && (connStatus === 0 || (connStatus >= 200 && connStatus < 300)))
-  const durationMs = connResult?.duration_ms ?? connResult?.durationMs
-  const ttfbMs = connResult?.ttfb_ms ?? connResult?.firstByteMs ?? connResult?.firstResponseMs
-  const images = Array.isArray(connResult?.images) ? connResult.images : []
-  const replyText = connResult?.reply || connResult?.content || ''
-  const fpMeta = fingerprintVerdictMeta(fpAnalysis?.verdict || savedRecord?.verdict)
-
   return (
     <BottomSheet
       open
       title={t('模型测试')}
-      onClose={() => {
-        cancelInFlight()
-        onClose()
-      }}
+      onClose={onClose}
       fixedHeader={
         !nonChat ? (
           <SegmentedControl
             value={mode}
-            onChange={next => {
-              cancelInFlight()
-              setConnBusy(false)
-              setFpBusy(false)
-              setMode(next)
-            }}
+            onChange={setMode}
             options={[
               { id: 'connectivity', label: t('连通测试') },
               { id: 'fingerprint', label: t('行为指纹') },
@@ -418,7 +404,7 @@ export function ModelTestSheet({
               />
             </div>
 
-            {isImageProto ? (
+            {protocol === 'images_generations' || protocol === 'images_edits' ? (
               <ModelTestImageParams
                 editing={protocol === 'images_edits'}
                 size={size}
@@ -433,10 +419,10 @@ export function ModelTestSheet({
               </div>
             )}
 
-            {!isImageProto ? (
+            {protocol !== 'images_generations' && protocol !== 'images_edits' && protocol !== 'embeddings' && protocol !== 'rerank' && protocol !== 'decisions' && protocol !== 'systemone' ? (
               <div className='mm-field-row'>
                 <span className='mm-label'>{t('流式请求（SSE）')}</span>
-                <CommonSwitch checked={resolvedStream} onChange={setStream} />
+                <CommonSwitch checked={stream} onChange={setStream} />
               </div>
             ) : null}
 
@@ -445,13 +431,13 @@ export function ModelTestSheet({
             </button>
             {showAdvanced ? (
               <>
-                {!isImageProto ? (
+                {protocol !== 'images_generations' && protocol !== 'images_edits' ? (
                   <div className='mm-field'>
                     <label className='mm-label'>System Prompt（可选）</label>
                     <input type='text' className='fc-input' value={systemPrompt} onChange={e => setSystemPrompt(e.target.value)} placeholder={t('留空不发送')} />
                   </div>
                 ) : null}
-                {!isImageProto && protocol !== 'embeddings' && protocol !== 'rerank' ? (
+                {protocol !== 'images_generations' && protocol !== 'images_edits' && protocol !== 'embeddings' && protocol !== 'rerank' ? (
                   <div className='mm-field'>
                     <label className='mm-label'>{t('思考等级（可选）')}</label>
                     <input type='text' className='fc-input fc-mono' value={reasoning} onChange={e => setReasoning(e.target.value)} placeholder='low / medium / high' />
@@ -465,36 +451,48 @@ export function ModelTestSheet({
             ) : null}
 
             {connBusy ? (
-              <button type='button' className='fc-btn is-danger' style={{ width: '100%' }} onClick={cancelInFlight}>
-                <GlyphIcon name='stop' size={15} />
-                <span>{t('中止测试')}</span>
-              </button>
+              <>
+                <div className='mm-fp-banner'>{connTask.progressLabel || t('测试运行中…')}{t('（关闭弹窗也会在后台继续，可从顶部胶囊找回）')}</div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button type='button' className='fc-btn is-tonal' style={{ flex: 1 }} onClick={() => { minimizeTask(connTask.id); onClose() }}>
+                    {t('后台运行')}
+                  </button>
+                  <button type='button' className='fc-btn is-danger' style={{ flex: 1 }} onClick={() => abortTask(connTask.id)}>
+                    <GlyphIcon name='stop' size={15} />
+                    <span>{t('中止测试')}</span>
+                  </button>
+                </div>
+              </>
             ) : (
-              <button type='button' className='fc-btn is-primary' style={{ width: '100%' }} onClick={() => void handleRunConn()}>
+              <button type='button' className='fc-btn is-primary' style={{ width: '100%' }} onClick={handleStartConn}>
                 <GlyphIcon name='bolt' size={15} />
-                <span>{t('发送测试请求（真实消耗额度）')}</span>
+                <span>{connTask ? t('重新发送测试请求') : t('发送测试请求（真实消耗额度）')}</span>
               </button>
             )}
           </CommonCard>
 
-          {connResult ? (
+          {connTask && (connResult || connTask.error) ? (
             <CommonCard>
               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginBottom: 8 }}>
-                <TonalChip tone={connOk ? 'success' : 'danger'}>
-                  {connOk ? t('测试成功') : t('测试失败')}{connStatus ? ` · HTTP ${connStatus}` : ''}
-                </TonalChip>
+                {connTask.cancelled || connTask.outcome === 'neutral' ? (
+                  <TonalChip>{t('已中止')}</TonalChip>
+                ) : (
+                  <TonalChip tone={connOk ? 'success' : 'danger'}>
+                    {connOk ? t('测试成功') : t('测试失败')}{connStatus ? ` · HTTP ${connStatus}` : ''}
+                  </TonalChip>
+                )}
                 {durationMs ? <span className='mm-mini-tag'>{formatDuration(durationMs)}</span> : null}
                 {ttfbMs ? <span className='mm-mini-tag'>{t('首字 {n}ms', { n: ttfbMs })}</span> : null}
-                {connResult.account_name || connResult.account_id ? (
+                {connResult?.account_name || connResult?.account_id ? (
                   <span className='mm-mini-tag'>{connResult.account_name || connResult.account_id}</span>
                 ) : null}
               </div>
-              {connResult.error ? (
+              {connErrorText ? (
                 <div className='mm-fp-banner fc-mono' style={{ background: 'var(--fc-danger-soft)', color: 'var(--fc-danger)', whiteSpace: 'pre-wrap' }}>
-                  {connResult.error}
+                  {connErrorText}
                 </div>
               ) : null}
-              {connResult.reasoning ? (
+              {connResult?.reasoning ? (
                 <div style={{ marginTop: 8 }}>
                   <div className='mm-label' style={{ marginBottom: 4 }}>{t('思考过程')}</div>
                   <pre className='mm-fp-banner' style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', margin: 0, maxHeight: 220, overflow: 'auto', fontSize: 12 }}>{connResult.reasoning}</pre>
@@ -507,7 +505,7 @@ export function ModelTestSheet({
                 </div>
               ) : null}
               {images.length ? <div style={{ marginTop: 8 }}><ModelTestImageResults images={images} /></div> : null}
-              {connResult.total_tokens ? (
+              {connResult?.total_tokens ? (
                 <div className='mm-hint' style={{ marginTop: 6 }}>
                   Tokens：输入 {connResult.prompt_tokens || 0} / 输出 {connResult.completion_tokens || 0} / 合计 {connResult.total_tokens}
                 </div>
@@ -536,17 +534,17 @@ export function ModelTestSheet({
             {bankErr ? <div className='mm-error'>{bankErr}</div> : null}
           </CommonCard>
 
-          {recordLoaded && savedRecord ? (
+          {recordLoaded && displayRecord ? (
             <CommonCard>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 6 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                  <FpBadge verdict={savedRecord.verdict} />
-                  {typeof savedRecord.probability === 'number' ? <span className='mm-mini-tag is-blue'>{Math.round(savedRecord.probability * 100)}%</span> : null}
+                  <FpBadge verdict={displayRecord.verdict} />
+                  {typeof displayRecord.probability === 'number' ? <span className='mm-mini-tag is-blue'>{Math.round(displayRecord.probability * 100)}%</span> : null}
                 </div>
                 <button type='button' className='mm-active-chip' onClick={() => setConfirmClearFp(true)}>{t('清除记录')}</button>
               </div>
-              <div style={{ fontSize: 12.5, fontWeight: 600 }}>{savedRecord.top_model || '—'}</div>
-              {savedRecord.summary ? <div className='mm-hint' style={{ marginTop: 4 }}>{savedRecord.summary}</div> : null}
+              <div style={{ fontSize: 12.5, fontWeight: 600 }}>{displayRecord.top_model || '—'}</div>
+              {displayRecord.summary ? <div className='mm-hint' style={{ marginTop: 4 }}>{displayRecord.summary}</div> : null}
             </CommonCard>
           ) : null}
 
@@ -577,18 +575,20 @@ export function ModelTestSheet({
 
             {fpBusy ? (
               <>
-                <div className='mm-fp-banner'>{fpProgress || t('正在探测…')}</div>
-                <button type='button' className='fc-btn is-danger' style={{ width: '100%' }} onClick={() => {
-                  cancelledRef.current = true
-                  cancelInFlight()
-                }}>
-                  {t('取消检测')}
-                </button>
+                <div className='mm-fp-banner'>{fpTask.progressLabel || t('正在探测…')}</div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button type='button' className='fc-btn is-tonal' style={{ flex: 1 }} onClick={() => { minimizeTask(fpTask.id); onClose() }}>
+                    {t('后台运行')}
+                  </button>
+                  <button type='button' className='fc-btn is-danger' style={{ flex: 1 }} onClick={() => abortTask(fpTask.id)}>
+                    {t('取消检测')}
+                  </button>
+                </div>
               </>
             ) : (
-              <button type='button' className='fc-btn is-primary' style={{ width: '100%' }} onClick={() => void handleRunFp()}>
+              <button type='button' className='fc-btn is-primary' style={{ width: '100%' }} onClick={handleStartFp}>
                 <GlyphIcon name='activity' size={15} />
-                <span>{savedRecord ? t('重新检测行为指纹') : t('开始行为指纹检测')}</span>
+                <span>{displayRecord || fpAnalysis ? t('重新检测行为指纹') : t('开始行为指纹检测')}</span>
               </button>
             )}
             {fpError ? (
@@ -661,8 +661,4 @@ function formatBankDate(value?: string | null): string {
   const d = new Date(value)
   if (Number.isNaN(d.getTime())) return value
   return d.toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
-}
-
-function storeToast(text: string, tone: 'success' | 'danger' = 'success') {
-  store.toast(text, tone)
 }

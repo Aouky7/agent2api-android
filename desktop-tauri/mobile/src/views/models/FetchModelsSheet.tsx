@@ -24,6 +24,7 @@ import {
   norm,
 } from './model-domain'
 import { AppModal, CheckBox, ConfirmSheet, InlinePicker } from './shared'
+import { FetchErrorCard, FetchErrorSheet, parseModelFetchError } from './FetchErrorDetails'
 
 type AccountLite = {
   id: string
@@ -371,11 +372,7 @@ function CustomFetchBody({
             ) : null}
           </div>
 
-          {fetchError ? (
-            <div className='mm-fp-banner' style={{ background: 'var(--fc-danger-soft)', color: 'var(--fc-danger)' }}>
-              {fetchError}
-            </div>
-          ) : null}
+          {fetchError ? <FetchErrorCard message={fetchError} compact /> : null}
 
           {upstream ? (
             <>
@@ -503,6 +500,7 @@ function BuiltinFetchBody({
   const [search, setSearch] = useState('')
   const [tab, setTab] = useState<'all' | 'pending' | 'done' | 'failed'>('all')
   const [managePid, setManagePid] = useState<string | null>(null)
+  const [diagItem, setDiagItem] = useState<ModelRefreshItem | null>(null)
   const autoTriggered = useRef(false)
 
   const usableAccounts = useMemo(
@@ -675,7 +673,7 @@ function BuiltinFetchBody({
         ) : null}
       </div>
 
-      {error ? <div className='mm-error'>{error}</div> : null}
+      {error ? <FetchErrorCard message={error} compact /> : null}
       {busyScope ? <div className='mm-hint'>{t('正在从上游拉取模型目录，部分提供商会耗时十几秒，请稍候…')}</div> : null}
 
       {scopeProviders.length > 3 ? (
@@ -712,7 +710,9 @@ function BuiltinFetchBody({
           const note = r
             ? r.status === 'refreshed'
               ? r.message || t('远程目录已更新，「来源」标签会显示为远程')
-              : r.message || (r.fixed ? t('该家使用固定模型清单，无需拉取') : t('本次没有取到新内容'))
+              : r.message
+                ? parseModelFetchError(r.message).message
+                : (r.fixed ? t('该家使用固定模型清单，无需拉取') : t('本次没有取到新内容'))
             : p.refreshedAt > 0
               ? t('最近拉取：{time}', { time: formatTime(p.refreshedAt) })
               : t('尚未同步远程模型目录，点「刷新」立即拉取')
@@ -748,7 +748,12 @@ function BuiltinFetchBody({
 
               <div className='mm-hint' style={{ marginTop: 6 }}>{note}</div>
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6, marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--fc-divider)' }}>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6, marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--fc-divider)', flexWrap: 'wrap' }}>
+                {r?.status === 'failed' && r.message ? (
+                  <button type='button' className='fc-btn is-danger is-sm is-pill' disabled={Boolean(busyScope)} onClick={() => setDiagItem(r)}>
+                    {t('诊断与原文')}
+                  </button>
+                ) : null}
                 {p.count > 0 ? (
                   <button type='button' className='fc-btn is-sm is-pill' disabled={Boolean(busyScope)} onClick={() => setManagePid(p.id)}>
                     {t('选模型')}
@@ -767,6 +772,14 @@ function BuiltinFetchBody({
           )
         })
       )}
+
+      {diagItem ? (
+        <FetchErrorSheet
+          message={diagItem.message || t('获取失败')}
+          providerLabel={diagItem.providerLabel || diagItem.provider}
+          onClose={() => setDiagItem(null)}
+        />
+      ) : null}
 
       {managePid ? (
         <BuiltinManageSubView

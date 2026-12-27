@@ -60,7 +60,8 @@ export type SheetState =
   | { kind: 'servers' }
   | { kind: 'add-account'; defaultProvider?: string }
   | { kind: 'account-detail'; account: Account }
-  | { kind: 'model-test'; model: ManageModel; initialMode?: 'connectivity' | 'fingerprint'; initialAccountId?: string }
+  | { kind: 'model-test'; model: ManageModel; initialMode?: 'connectivity' | 'fingerprint'; initialAccountId?: string; taskId?: string }
+  | { kind: 'batch-test'; taskId?: string; models?: ManageModel[]; mode?: 'connectivity' | 'fingerprint' }
   | { kind: 'model-mappings' }
   | { kind: 'key-editor'; item?: GatewayKey }
   | { kind: 'requests' }

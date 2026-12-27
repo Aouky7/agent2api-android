@@ -575,3 +575,74 @@
   font-size: 12.5px;
   line-height: 1.55;
 }
+
+/* 全局后台测试悬浮胶囊（模型测试后台运行时跨 Tab 可见） */
+.mm-float-test-capsule {
+  position: fixed;
+  right: 14px;
+  bottom: calc(86px + var(--fc-safe-bottom));
+  z-index: 30;
+  max-width: calc(100vw - 28px);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 6px 5px 12px;
+  border-radius: var(--fc-r-full);
+  background: var(--fc-card);
+  border: 1px solid var(--fc-border);
+  box-shadow: var(--fc-shadow-dock);
+}
+.mm-float-capsule-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--fc-text);
+  padding: 4px 2px;
+  cursor: pointer;
+}
+.mm-capsule-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 210px;
+}
+.mm-capsule-time {
+  font-size: 11px;
+  color: var(--fc-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+.mm-capsule-stop {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: none;
+  background: var(--fc-danger-soft);
+  color: var(--fc-danger);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex: none;
+}
+.mm-capsule-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--fc-success);
+}
+.mm-capsule-dot.is-running {
+  background: var(--fc-primary);
+  box-shadow: 0 0 0 4px var(--fc-primary-soft);
+}
+.mm-capsule-dot.is-warn {
+  background: var(--fc-warning);
+}
+.mm-capsule-dot.is-fail {
+  background: var(--fc-danger);
+}
