@@ -1,0 +1,118 @@
+name: 📱 安卓本地网关反馈
+description: Android 本地网关版的问题反馈 / 公测反馈（崩溃、启动失败、功能异常、显示问题等）
+title: "[Android] "
+labels: ["android"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ### 感谢参与测试 👋
+
+        先用 30 秒确认几件事：
+
+        - 反馈的是 **Android 本地网关版**（包名 `com.agent2api.local`，APK 来自本仓库 Releases），不是上游官方客户端。
+        - 一条 Issue 只报一个问题；能附截图 / 录屏最好。
+        - **凭证一定要打码**：API Key、Cookie、账号、Token、对话内容都不要贴出来。
+        - 已知限制（arm64 only、Android 7+、自签名、无免费额度、Bun 插件不可用等）见 [公测测试清单](https://github.com/Aouky7/agent2api-android/blob/main/docs/android/TESTING.md)，不必重复报告。
+
+  - type: input
+    id: app_version
+    attributes:
+      label: App 版本
+      description: 设置 → 关于与更新 或安装包文件名里的版本
+      placeholder: v3.7.6-android.19
+    validations:
+      required: true
+
+  - type: input
+    id: device
+    attributes:
+      label: 手机型号 / Android 版本
+      description: 品牌型号 + 系统版本（是否 HyperOS / OriginOS / ColorOS 等），尽量注明 arm64
+      placeholder: Redmi K70 / HyperOS 2 / Android 15
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: 问题出现在哪个部分？
+      options:
+        - 安装 / 首次启动 / 管理员账号
+        - 本机网关启动、端口、局域网访问
+        - 后台保活 / 悬浮球 / 自启动
+        - 账号登录 / 模型 / Key / 路由 / 签到 / 余额
+        - 客户端调用（/v1 接口）
+        - 设置中心（账户/显示/网关/代理/安全/数据等）
+        - 代理池 / 备份恢复 / 云同步
+        - Web 管理面板
+        - 应用内更新 / 下载通道
+        - 界面显示 / 深色模式 / 返回键 / 底部遮挡
+        - 其它
+    validations:
+      required: true
+
+  - type: dropdown
+    id: mode
+    attributes:
+      label: 使用方式
+      options:
+        - 仅手机本机（127.0.0.1）
+        - 局域网共享给其他设备
+        - 公网 / 反向代理访问
+        - 切换到远程网关服务器
+    validations:
+      required: true
+
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: 实际发生了什么
+      description: 现象、报错文案、持续时间、是否必现
+      placeholder: 例如：在 设置 → 网关 → 代理 新建 SOCKS5 节点，点保存后提示……
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 你期望的结果
+      placeholder: 例如：应保存成功并在列表中出现新节点
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 写清入口、点击顺序、输入内容（敏感信息请用占位符）
+      placeholder: |
+        1. 打开 App
+        2. 进入 设置 → 网关 → 系统提示词规则
+        3. 点击 + 新增规则，填入……
+        4. 点击保存后……
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志 / 截图
+      description: 网关日志可在 设置 → 网关 → 本机网关 → 日志 查看；截图可直接拖到输入框（先打码）
+      placeholder: 把截图拖进来，或粘贴脱敏后的日志片段
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 我已确认装的是本仓库的 Android 本地网关版（不是上游官方 App）
+          required: true
+        - label: 我已经搜索过已有 Issue，没有重复报告
+          required: true
+        - label: 截图和日志中不包含账号 / Key / Cookie / Token / 对话内容
+          required: true
+
+  - type: markdown
+    attributes:
+      value: |
+        > 想确认或完整参与测试？可以一起看看 [公测测试清单](https://github.com/Aouky7/agent2api-android/blob/main/docs/android/TESTING.md)。
+        > 也欢迎在 Releases 页下载最新版本：https://github.com/Aouky7/agent2api-android/releases/latest
