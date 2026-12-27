@@ -201,29 +201,30 @@ Things 3 的温度** 各取一部分，而不是照搬 iOS 的玻璃拟态（在
 | 网关 | 本机网关（状态 / 端口 / 局域网摘要 → 本机网关详情 Sheet）、网关服务器、后台运行（→ 后台运行 Sheet） |
 | 功能导航 | 全部功能模块（总览 / 对话 / 模型 / 路由 / Key / 账号 / 签到 / 定时任务 / 插件）各占一行直达（已固定到底栏的带「底部栏」小标），以及自定义底部导航栏 |
 | 外观与偏好 | 界面主题、界面语言、数据单位各占一行，点击直达外观 Sheet 的对应控件/选择器 |
-| Web 面板设置 | Web 设置桥接 → 独立全屏桥接设置页，逐行列出网页端 9 个设置分类并免登直达 |
 | 运行与计费 | 转发与超时、余额查询调度、模型计价与汇率 |
 | 通知与安全 | 系统通知、新账号默认禁用、修改管理员密码、第三方登录、退出登录 |
 | 日志与数据 | 请求日志、运行日志、数据库空间（压缩整理） |
 | 应用 | 应用更新（版本 / 可更新提示 → 应用更新 Sheet） |
+| 设置（底部） | Web 设置的原生移植（纯 App 原生控件，非网页桥接）：系统提示词规则、网页工具调用、会话图片压缩、排队等待、流式心跳保活、客户端识别规则、数据保留与日志记录、登录保护与 IP 黑名单、修改管理员用户名 |
 
-### Web 设置桥接（原生 WebView 免登直达）
+### Web 设置功能的原生移植（底部「设置」分组）
 
-- 原生层新增 `WebPanelActivity.java`（全屏内嵌 WebView + 顶栏返回/刷新/浏览器打开）与
-  `WebPanelPlugin.java`（Capacitor 插件 `WebPanelBridge`），已在 `patch_manifest.py`、
-  `build_apk.py` 的 `PLUGINS_JSON` 与 `build-apk.sh` 编译列表中注册。
-- 为什么不用跨源 iframe：App 页面 origin 是 `https://localhost`，网关是 `http://127.0.0.1:3065`，
-  面板会话 Cookie 为 `HttpOnly + SameSite=Lax`，跨站 iframe 不回带 Cookie 也不能跨源写 localStorage。
-  原生 WebView 以网关地址作为顶层文档加载，先通过 `CookieManager` 写入会话 Cookie
-  （`access.refresh`），再加载 `/?from=login` 防 302 登录跳转（`web_shim` 会自动抹掉该参数）。
-- 自动登录与定位：页面加载完成后注入官方 `web_shim` 的 `localStorage` 键
-  （`agent2api.panelAuth` / `agent2api.webKey` / `workbuddy-desktop-page=settings` /
-  `workbuddy-desktop-settings-cat` 与新手引导完成标记），自动跳过首次新手引导，切到设置页并
-  点击 `.settings-nav-item[data-cat]` 进入移动端分类详情（而非停在分类列表）。
-- 令牌链安全：关闭页面时把 Web 端 `web_shim` 续期轮换后的最新 `access/refresh/expiresAt`
-  通过 Activity Result 回传给 JS，写回 App 的 `storeServerAuth`，避免 App 与 WebView 各自轮换
-  同一条 refresh 链导致旧 refresh 重用整链作废。
-- 非原生环境（PWA / 浏览器）自动回落系统浏览器打开网关面板，并在桥接页提供「在浏览器打开」。
+不内嵌网页、不用 WebView 桥接，而是用 App 现有的 `ListItem` / `BottomSheet` /
+`CommonSwitch` / `SegmentedControl` / `fc-input` 等原生组件直接调网关 REST 接口：
+
+- `src/core/api-web-settings.ts`：字段定义、端点（`/api/queue`、`/api/stream-keepalive`、
+  `/api/image-compress`、`/api/web-tool-emulation`、`/api/retention`、`/api/panel/ip-blacklist*`、
+  `/api/panel/change-username`、`/api/prompt/rules`、`/api/client-identification`）与本地校验。
+- `src/views/web-settings/TuningSheets.tsx`：排队等待、流式心跳保活、会话图片压缩、
+  网页工具调用、数据保留（保留上限调小时二次确认后才下发清理，防误删历史）。
+- `src/views/web-settings/AccessSecuritySheets.tsx`：登录保护与 IP 黑名单（禁止手动封禁
+  当前来源 IP 防自锁）、修改管理员用户名（复用 `POST /api/panel/change-username`）。
+- `src/views/web-settings/RuleSheets.tsx`：系统提示词规则（保存前剥离 `effectiveText` 等只读
+  视图字段，按 `{ config, revision }` 提交乐观锁版本号）、客户端识别规则（规则优先级排序、
+  自定义客户端 `custom:<hex>` id、保存前本地校验，同样带 `revision`）。
+- 没有移植的 Web 项：App 已原生覆盖的（转发超时、脱敏/隐私开关、Developer 降级、CORS、额度接口、
+  调试模式、余额调度、计价、通知、改密码、OAuth）、仅桌面壳适用的（启动与托盘、侧边栏菜单、缩放、
+  服务器连接管理）、高风险项（关闭面板登录鉴权、重置/导入整库数据库）。
 
 ## 总览页：移动端报表（v3.7.5-android.7 起）
 

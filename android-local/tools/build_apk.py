@@ -46,10 +46,6 @@ PLUGINS_JSON = '''[
 \t{
 \t\t"pkg": "keep-alive",
 \t\t"classpath": "com.agent2api.mobile.KeepAlivePlugin"
-\t},
-\t{
-\t\t"pkg": "web-panel-bridge",
-\t\t"classpath": "com.agent2api.mobile.WebPanelPlugin"
 \t}
 ]
 '''

@@ -488,7 +488,6 @@ export function BottomSheet({
   actions,
   fixedHeader,
   footer,
-  fullScreen = false,
   children,
 }: {
   open: boolean
@@ -497,7 +496,6 @@ export function BottomSheet({
   actions?: ReactNode
   fixedHeader?: ReactNode
   footer?: ReactNode
-  fullScreen?: boolean
   children: ReactNode
 }) {
   if (!open) return null
@@ -510,16 +508,14 @@ export function BottomSheet({
       }}
     >
       <div
-        className={`fc-sheet-panel fc-sheet-surface${fullScreen ? ' is-fullscreen' : ''}`}
+        className='fc-sheet-panel fc-sheet-surface'
         onClick={e => e.stopPropagation()}
         role='dialog'
         aria-modal='true'
       >
-        {!fullScreen ? (
-          <div className='fc-sheet-handle-bar'>
-            <span className='fc-sheet-handle' />
-          </div>
-        ) : null}
+        <div className='fc-sheet-handle-bar'>
+          <span className='fc-sheet-handle' />
+        </div>
         <div className='fc-sheet-header'>
           <h3 className='fc-sheet-title'>{title}</h3>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>

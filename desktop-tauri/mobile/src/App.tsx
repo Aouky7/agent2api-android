@@ -24,7 +24,15 @@ import { NavCustomizerSheet } from './views/NavCustomizerSheet'
 import { BackgroundRunSheet } from './views/BackgroundRunSheet'
 import { AppearanceSheet } from './views/AppearanceSheet'
 import { AllFeaturesSheet } from './views/AllFeaturesSheet'
-import { WebSettingsBridgeSheet } from './views/WebSettingsBridgeSheet'
+import {
+  ImageCompressSheet,
+  QueueSheet,
+  RetentionSheet,
+  StreamKeepaliveSheet,
+  WebToolsSheet,
+} from './views/web-settings/TuningSheets'
+import { IpBlacklistSheet, UsernameSheet } from './views/web-settings/AccessSecuritySheets'
+import { ClientIdentificationSheet, PromptRulesSheet } from './views/web-settings/RuleSheets'
 import { AppUpdateSheet } from './views/AppUpdateSheet'
 import { GatewaySheet } from './views/GatewaySheet'
 import { RoutingView } from './views/RoutingView'
@@ -113,8 +121,24 @@ function ActiveSheetHost() {
       return <AppearanceSheet focus={sheet.focus} onClose={close} />
     case 'all-features':
       return <AllFeaturesSheet onClose={close} />
-    case 'web-settings':
-      return <WebSettingsBridgeSheet onClose={close} />
+    case 'ws-queue':
+      return <QueueSheet onClose={close} />
+    case 'ws-stream-keepalive':
+      return <StreamKeepaliveSheet onClose={close} />
+    case 'ws-image-compress':
+      return <ImageCompressSheet onClose={close} />
+    case 'ws-web-tools':
+      return <WebToolsSheet onClose={close} />
+    case 'ws-prompt-rules':
+      return <PromptRulesSheet onClose={close} />
+    case 'ws-client-id':
+      return <ClientIdentificationSheet onClose={close} />
+    case 'ws-retention':
+      return <RetentionSheet onClose={close} />
+    case 'ws-ip-blacklist':
+      return <IpBlacklistSheet onClose={close} />
+    case 'ws-username':
+      return <UsernameSheet onClose={close} />
     case 'app-update':
       return <AppUpdateSheet onClose={close} />
     default:

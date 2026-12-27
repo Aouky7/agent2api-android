@@ -7,7 +7,6 @@ import { localeOptions, rawLocale, t } from '../core/i18n'
 import { baseLabel, LOCAL_SERVER_ID, localGatewayAvailable } from '../core/servers'
 import { store, useStore, type TabId } from '../core/store'
 import { APP_VERSION } from '../core/updater'
-import { canNativeWebBridge } from '../core/web-bridge'
 import {
   CommonScaffold,
   CommonSwitch,
@@ -25,7 +24,7 @@ import { LocalGatewayRows } from './LocalGatewayRows'
  *   1. 网关：本机网关 / 网关服务器 / 后台运行；
  *   2. 功能导航：全部功能模块逐行直达（不再收进「更多功能」网格），已固定到底栏的带小标；
  *   3. 外观与偏好：主题 / 语言 / 数据单位各占一行，点击直接定位到对应控件；
- *   4. Web 面板设置：独立桥接设置页，免登直达网页版全部设置分类；
+ *   4. 运行与计费 / 通知与安全 / 日志与数据 / 应用；最底部「设置」分组为 Web 设置原生移植功能；
  *   5. 运行与计费：转发超时 / 余额调度 / 模型计价；
  *   6. 通知与安全：系统通知 / 新账号默认禁用 / 密码 / OAuth / 退出；
  *   7. 日志与数据、应用更新。
@@ -158,7 +157,6 @@ export function SettingsView() {
   }
 
   const localGateway = localGatewayAvailable()
-  const nativeBridge = canNativeWebBridge()
   const currentLocale = rawLocale()
   const localeLabel =
     currentLocale === 'auto'
@@ -278,19 +276,6 @@ export function SettingsView() {
           trailing={<span style={VALUE_TEXT_STYLE}>{unitsLabel}</span>}
           chevron
           onClick={() => store.openSheet({ kind: 'appearance', focus: 'units' })}
-        />
-      </ListGroup>
-
-      <SectionHeader title={t('Web 面板设置')} />
-      <ListGroup>
-        <ListItem
-          icon='globe'
-          iconTone='blue'
-          title='Web 设置桥接'
-          subtitle='网页端完整设置界面：通用、显示、网关、隐私、账户、数据、更新等'
-          trailing={nativeBridge ? <TonalChip tone='primary'>{t('免登')}</TonalChip> : undefined}
-          chevron
-          onClick={() => store.openSheet({ kind: 'web-settings' })}
         />
       </ListGroup>
 
@@ -432,6 +417,86 @@ export function SettingsView() {
           trailing={updateAvailable ? <TonalChip tone='primary'>可更新</TonalChip> : undefined}
           chevron
           onClick={() => store.openSheet({ kind: 'app-update' })}
+        />
+      </ListGroup>
+
+
+      <SectionHeader
+        title={t('设置')}
+        trailing={<span style={{ fontSize: 11.5, color: 'var(--fc-text-tertiary)' }}>{t('Web 设置原生移植')}</span>}
+      />
+      <ListGroup>
+        <ListItem
+          icon='edit'
+          iconTone='violet'
+          title='系统提示词规则'
+          subtitle='默认兜底提示词，以及按提供商、客户端、模型命中条件的追加/替换规则'
+          chevron
+          onClick={() => store.openSheet({ kind: 'ws-prompt-rules' })}
+        />
+        <ListItem
+          icon='globe'
+          iconTone='blue'
+          title='网页工具调用'
+          subtitle='为网页模型启用工具模拟，查看声明支持该能力的插件与模型'
+          chevron
+          onClick={() => store.openSheet({ kind: 'ws-web-tools' })}
+        />
+        <ListItem
+          icon='cube'
+          iconTone='violet'
+          title='会话图片压缩'
+          subtitle='出站图片长边上限、JPEG 重编码质量与触发体积阈值'
+          chevron
+          onClick={() => store.openSheet({ kind: 'ws-image-compress' })}
+        />
+        <ListItem
+          icon='clock'
+          iconTone='amber'
+          title='排队等待'
+          subtitle='上游繁忙时网关代为排队的最多次数与每次等待秒数'
+          chevron
+          onClick={() => store.openSheet({ kind: 'ws-queue' })}
+        />
+        <ListItem
+          icon='activity'
+          iconTone='green'
+          title='流式心跳保活'
+          subtitle='流式响应空闲时的心跳开关与发送间隔，防中间链路断流'
+          chevron
+          onClick={() => store.openSheet({ kind: 'ws-stream-keepalive' })}
+        />
+        <ListItem
+          icon='link'
+          iconTone='blue'
+          title='客户端识别规则'
+          subtitle='来源声明开关、自定义请求头匹配规则与客户端分类管理'
+          chevron
+          onClick={() => store.openSheet({ kind: 'ws-client-id' })}
+        />
+        <ListItem
+          icon='database'
+          iconTone='amber'
+          title='数据保留与日志记录'
+          subtitle='逐条请求日志开关，以及事件、请求与聚合数据的保留上限'
+          chevron
+          onClick={() => store.openSheet({ kind: 'ws-retention' })}
+        />
+        <ListItem
+          icon='shield'
+          iconTone='green'
+          title='登录保护与 IP 黑名单'
+          subtitle='防爆破失败阈值、递增封禁、封禁范围与 IP 手动封禁/解封'
+          chevron
+          onClick={() => store.openSheet({ kind: 'ws-ip-blacklist' })}
+        />
+        <ListItem
+          icon='accounts'
+          iconTone='blue'
+          title='修改管理员用户名'
+          subtitle='更新网页管理面板的登录账号名（需验证当前密码）'
+          chevron
+          onClick={() => store.openSheet({ kind: 'ws-username' })}
         />
       </ListGroup>
 
