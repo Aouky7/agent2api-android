@@ -28,6 +28,7 @@ import {
   type CustomDates,
 } from '../../../ui-shared/date-range'
 import { ActivityHeatmapCard } from './dashboard/ActivityHeatmapCard'
+import { AvailabilityCard } from './dashboard/AvailabilityCard'
 import { CacheHitRateCard } from './dashboard/CacheHitRateCard'
 import { CacheTrendCard } from './dashboard/CacheTrendCard'
 import { SourceStatsCard } from './dashboard/SourceStatsCard'
@@ -441,6 +442,7 @@ export function DashboardView() {
           <UsageTrendCard stats={stats} />
           <ActivityHeatmapCard stats={stats} />
           <CacheHitRateCard stats={stats} />
+          <AvailabilityCard origin={origin} refreshToken={statsRetryTick} />
           <CacheTrendCard stats={stats} />
           <SourceStatsCard stats={stats} query={sourceQuery} />
         </>
