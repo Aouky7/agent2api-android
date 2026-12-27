@@ -1,0 +1,72 @@
+name: Build Android Server Binary
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Git ref (branch, tag or commit SHA) to build'
+        required: false
+        default: 'main'
+
+permissions:
+  contents: read
+
+jobs:
+  build-server:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || 'main' }}
+          fetch-depth: 0
+
+      - name: Setup Rust 1.90.0 with Android target
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.90.0
+          targets: aarch64-linux-android
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Android SDK & NDK r27c
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platforms;android-36" "ndk;27.2.12479018"
+          echo "NDK_DIR=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Cross-compile agent2api-server (aarch64-linux-android)
+        env:
+          CARGO_NET_GIT_FETCH_WITH_CLI: 'true'
+          CARGO_BUILD_JOBS: '4'
+          CARGO_INCREMENTAL: '0'
+        run: |
+          TOOLBIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_aarch64_linux_android="$TOOLBIN/aarch64-linux-android24-clang"
+          export CXX_aarch64_linux_android="$TOOLBIN/aarch64-linux-android24-clang++"
+          export AR_aarch64_linux_android="$TOOLBIN/llvm-ar"
+          export TARGET_CC="$TOOLBIN/aarch64-linux-android24-clang"
+          export TARGET_CXX="$TOOLBIN/aarch64-linux-android24-clang++"
+          export TARGET_AR="$TOOLBIN/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLBIN/aarch64-linux-android24-clang"
+          cd desktop-tauri/src-tauri
+          cargo build --release --target aarch64-linux-android -p agent2api-server
+          BIN="$GITHUB_WORKSPACE/target/aarch64-linux-android/release/agent2api-server"
+          ls -lh "$BIN"
+          sha256sum "$BIN" | tee "$BIN.sha256"
+          mkdir -p "$GITHUB_WORKSPACE/ci-out"
+          cp "$BIN" "$BIN.sha256" "$GITHUB_WORKSPACE/ci-out/"
+
+      - name: Upload server binary artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent2api-server-android-arm64
+          path: ci-out/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
