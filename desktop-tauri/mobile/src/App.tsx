@@ -24,7 +24,6 @@ import { NavCustomizerSheet } from './views/NavCustomizerSheet'
 import { BackgroundRunSheet } from './views/BackgroundRunSheet'
 import { AppearanceSheet } from './views/AppearanceSheet'
 import { AllFeaturesSheet } from './views/AllFeaturesSheet'
-import { SettingsCategorySheet } from './views/settings-center/SettingsCategorySheet'
 import { AppUpdateSheet } from './views/AppUpdateSheet'
 import { GatewaySheet } from './views/GatewaySheet'
 import { RoutingView } from './views/RoutingView'
@@ -113,15 +112,8 @@ function ActiveSheetHost() {
       return <AppearanceSheet focus={sheet.focus} onClose={close} />
     case 'all-features':
       return <AllFeaturesSheet onClose={close} />
-    case 'settings-center':
-      return (
-        <SettingsCategorySheet
-          key={sheet.category + ':' + (sheet.page || '')}
-          categoryId={sheet.category}
-          initialPage={sheet.page}
-          onClose={close}
-        />
-      )
+    case 'app-update':
+      return <AppUpdateSheet onClose={close} />
     default:
       return null
   }

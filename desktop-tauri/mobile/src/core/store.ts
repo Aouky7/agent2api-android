@@ -76,7 +76,6 @@ export type SheetState =
   | { kind: 'background-run' }
   | { kind: 'gateway' }
   | { kind: 'appearance'; focus?: 'theme' | 'language' | 'units' }
-  | { kind: 'settings-center'; category: string; page?: string }
   | { kind: 'all-features' }
   | { kind: 'app-update' }
   | null

@@ -7,18 +7,29 @@ import {
   type StorageSummary,
 } from '../../core/api'
 import { fetchForwardingBundle, saveCompatSwitch, savePrivacyQuickSettings, type ForwardingBundle } from '../../core/api-extras'
+import { logout } from '../../core/auth'
+import { probe } from '../../core/client'
 import { formatBytes, formatNumber } from '../../core/format'
 import { localeOptions, rawLocale, setLocale, t } from '../../core/i18n'
-import { probe } from '../../core/client'
-import { localGatewayAvailable } from '../../core/servers'
-import { store, useStore } from '../../core/store'
+import { baseLabel, LOCAL_SERVER_ID, localGatewayAvailable } from '../../core/servers'
+import { store, useStore, type TabId } from '../../core/store'
 import { APP_VERSION } from '../../core/updater'
-import { BottomSheet, CommonCard, CommonSwitch, ListGroup, ListItem, SectionHeader, SegmentedControl, TonalChip } from '../../ui/components'
+import {
+  CommonCard,
+  CommonSwitch,
+  getTabMeta,
+  ListGroup,
+  ListItem,
+  SectionHeader,
+  SegmentedControl,
+  TonalChip,
+  type IconTone,
+} from '../../ui/components'
 import { useLoginNoAutoOpen } from '../../../../ui-shared/login-browser-prefs'
-import { GlyphIcon } from '../../ui/icons'
+import { LocalGatewayRows } from '../LocalGatewayRows'
 import { BackupRestorePanel, CloudSyncPanel } from './BackupCloudPanels'
 import { ProxyPoolPanel } from './ProxyPoolPanel'
-import { getSettingsCategory, SUBPAGE_TITLES, type SettingsCatMeta } from './catalog'
+import type { SettingsCatMeta, SettingsSheetTarget } from './catalog'
 import { IpBlacklistSheet, UsernameSheet } from '../web-settings/AccessSecuritySheets'
 import { ClientIdentificationSheet, PromptRulesSheet } from '../web-settings/RuleSheets'
 import {
@@ -29,35 +40,28 @@ import {
   WebToolsSheet,
 } from '../web-settings/TuningSheets'
 
-export function SettingsCategorySheet({
-  categoryId,
-  initialPage,
-  onClose,
-}: {
-  categoryId: string
-  initialPage?: string
-  onClose: () => void
-}) {
-  const cat = getSettingsCategory(categoryId)
-  const [page, setPage] = useState<string | null>(initialPage || null)
-  const title = page ? SUBPAGE_TITLES[page] || cat.label : cat.label
+const FEATURE_TAB_ORDER: readonly TabId[] = [
+  'dashboard',
+  'chat',
+  'models',
+  'routing',
+  'keys',
+  'accounts',
+  'checkin',
+  'scheduled',
+  'plugins',
+]
 
-  return (
-    <BottomSheet open title={title} onClose={onClose}>
-      {page ? (
-        <button
-          type='button'
-          className='fc-btn is-sm'
-          style={{ alignSelf: 'flex-start', paddingLeft: 0, background: 'transparent', color: 'var(--fc-primary)', display: 'inline-flex', alignItems: 'center', gap: 4 }}
-          onClick={() => setPage(null)}
-        >
-          <GlyphIcon name='arrow-left' size={15} />
-          返回{cat.label}
-        </button>
-      ) : null}
-      {page ? renderSubPage(page, cat, () => setPage(null)) : renderOverview(cat, setPage)}
-    </BottomSheet>
-  )
+const FEATURE_TAB_TONES: Partial<Record<TabId, IconTone>> = {
+  dashboard: 'blue',
+  chat: 'blue',
+  models: 'violet',
+  routing: 'green',
+  keys: 'rose',
+  accounts: 'blue',
+  checkin: 'amber',
+  scheduled: 'amber',
+  plugins: 'violet',
 }
 
 function SubEntry({
@@ -87,7 +91,7 @@ function LegacyJump({
   tone: Parameters<typeof ListItem>[0]['iconTone']
   title: string
   subtitle?: string
-  kind: 'password' | 'oauth' | 'notifications' | 'pricing' | 'usage-schedule' | 'gateway' | 'forwarding-config' | 'app-update'
+  kind: SettingsSheetTarget
 }) {
   return (
     <ListItem
@@ -96,56 +100,36 @@ function LegacyJump({
       title={title}
       subtitle={subtitle}
       chevron
-      onClick={() => store.openSheet({ kind })}
+      onClick={() => store.openSheet({ kind } as Parameters<typeof store.openSheet>[0])}
     />
   )
 }
 
-function renderOverview(cat: SettingsCatMeta, setPage: (p: string) => void) {
-  switch (cat.id) {
+/** 分类概览（整页内容）：由 SettingsView 套上 CommonScaffold 渲染 */
+export function renderCategoryOverview(
+  categoryId: string,
+  setPage: (p: string) => void,
+  goBack: () => void,
+) {
+  switch (categoryId) {
     case 'account':
       return <AccountOverview setPage={setPage} />
     case 'notifications':
-      return (
-        <>
-          <CommonCard>
-            <div style={{ fontSize: 12.5, lineHeight: 1.65, color: 'var(--fc-text-secondary)' }}>
-              支持 Webhook、Telegram Bot 与 Bark（iOS 推送）等通知渠道，可配置账号登录、签到与限流等事件的推送开关并测试发送。
-            </div>
-          </CommonCard>
-          <ListGroup>
-            <LegacyJump icon='bell' tone='rose' title='通知渠道与事件设置' subtitle='Webhook / Telegram / Bark 配置与测试推送' kind='notifications' />
-          </ListGroup>
-        </>
-      )
+      return <NotificationsOverview />
     case 'general':
       return <GeneralOverview />
     case 'display':
       return <DisplayOverview />
     case 'gateway':
-      return (
-        <>
-          <ListGroup>
-            <LegacyJump icon='server' tone='blue' title='本机网关与端口' subtitle='端口、局域网监听、自启动与服务日志' kind='gateway' />
-            <LegacyJump icon='sliders' tone='blue' title='转发与超时' subtitle='重试、连接超时、协议兼容与高级开关' kind='forwarding-config' />
-          </ListGroup>
-          <SectionHeader title='转发与请求处理' />
-          <ListGroup>
-            <SubEntry icon='edit' tone='violet' title='系统提示词规则' subtitle='默认提示词与按条件追加/替换' onClick={() => setPage('prompt-rules')} />
-            <SubEntry icon='clock' tone='amber' title='排队等待' subtitle='上游繁忙时的排队次数与等待秒数' onClick={() => setPage('queue')} />
-            <SubEntry icon='activity' tone='green' title='流式心跳保活' subtitle='流式空闲期心跳开关与间隔' onClick={() => setPage('keepalive')} />
-            <SubEntry icon='cube' tone='violet' title='会话图片压缩' subtitle='图片缩放边长、质量与阈值' onClick={() => setPage('image-compress')} />
-            <SubEntry icon='globe' tone='blue' title='网页工具调用' subtitle='网页模型工具模拟与能力列表' onClick={() => setPage('web-tools')} />
-            <SubEntry icon='link' tone='blue' title='客户端识别规则' subtitle='请求头识别与来源声明' onClick={() => setPage('client-id')} />
-          </ListGroup>
-        </>
-      )
+      return <GatewayOverview setPage={setPage} />
     case 'proxy':
       return <ProxyPoolPanel />
     case 'security':
       return <SecurityOverview />
     case 'data':
       return <DataOverview setPage={setPage} />
+    case 'navigation':
+      return <NavigationOverview goBack={goBack} />
     case 'system':
       return <SystemOverview />
     case 'about':
@@ -155,7 +139,8 @@ function renderOverview(cat: SettingsCatMeta, setPage: (p: string) => void) {
   }
 }
 
-function renderSubPage(page: string, cat: SettingsCatMeta, back: () => void) {
+/** 分类内二级整页（整页内容）：由 SettingsView 套上 CommonScaffold（带返回）渲染 */
+export function renderCategorySubPage(page: string, cat: SettingsCatMeta, back: () => void) {
   switch (page) {
     case 'username':
       return <UsernameSheet embedded onClose={back} />
@@ -182,22 +167,29 @@ function renderSubPage(page: string, cat: SettingsCatMeta, back: () => void) {
     case 'cloud-sync':
       return <CloudSyncPanel />
     default:
-      return renderOverview(cat, () => {})
+      return renderCategoryOverview(cat.id, () => {}, back)
   }
 }
 
-/* ─── 各分类概览实现 ─────────────────────────────────── */
+/* ─── 各分类整页内容 ─────────────────────────────────── */
 
 function AccountOverview({ setPage }: { setPage: (p: string) => void }) {
   const { session } = useStore()
   const [disabled, setDisabled] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [loggingOut, setLoggingOut] = useState(false)
 
   useEffect(() => {
     if (!session) return
+    let cancelled = false
     fetchGatewayConfig()
-      .then(cfg => setDisabled(cfg?.newAccountsDisabledByDefault === true))
+      .then(cfg => {
+        if (!cancelled) setDisabled(cfg?.newAccountsDisabledByDefault === true)
+      })
       .catch(() => {})
+    return () => {
+      cancelled = true
+    }
   }, [session])
 
   const toggle = async (next: boolean) => {
@@ -218,22 +210,52 @@ function AccountOverview({ setPage }: { setPage: (p: string) => void }) {
     }
   }
 
+  const handleLogout = async () => {
+    if (loggingOut) return
+    if (loggingOut === false) {
+      setLoggingOut(true)
+      await logout()
+      store.clearCredentials()
+      store.toast('已退出当前网关会话', 'info')
+    }
+  }
+
+  return (
+    <ListGroup>
+      <SubEntry icon='accounts' tone='blue' title='修改管理员用户名' subtitle='更新面板登录账号名' onClick={() => setPage('username')} />
+      <LegacyJump icon='shield' tone='violet' title='修改管理员密码' subtitle='更新管理面板登录密码' kind='password' />
+      <LegacyJump icon='link' tone='blue' title='第三方登录 (OAuth)' subtitle='Google / GitHub / OIDC 绑定与白名单' kind='oauth' />
+      {session ? (
+        <ListItem
+          icon='shield'
+          iconTone='amber'
+          title='新账号默认禁用'
+          subtitle='新添加账号先禁用，配好独立代理后手动启用'
+          trailing={<CommonSwitch checked={disabled} disabled={busy} onChange={next => void toggle(next)} />}
+        />
+      ) : null}
+      <SubEntry icon='shield' tone='green' title='登录保护与 IP 黑名单' subtitle='防爆破阈值与封禁列表' onClick={() => setPage('ip-blacklist')} />
+      <ListItem
+        icon='logout'
+        iconTone='rose'
+        title={<span style={{ color: 'var(--fc-danger)' }}>退出当前网关登录</span>}
+        subtitle='清除本地保存的会话令牌与 API Key'
+        onClick={() => void handleLogout()}
+      />
+    </ListGroup>
+  )
+}
+
+function NotificationsOverview() {
   return (
     <>
+      <CommonCard>
+        <div style={{ fontSize: 12.5, lineHeight: 1.65, color: 'var(--fc-text-secondary)' }}>
+          支持 Webhook、Telegram Bot 与 Bark（iOS 推送）等通知渠道，可配置账号登录、签到与限流等事件的推送开关并测试发送。
+        </div>
+      </CommonCard>
       <ListGroup>
-        <SubEntry icon='accounts' tone='blue' title='修改管理员用户名' subtitle='更新面板登录账号名' onClick={() => setPage('username')} />
-        <LegacyJump icon='shield' tone='violet' title='修改管理员密码' subtitle='更新管理面板登录密码' kind='password' />
-        <LegacyJump icon='link' tone='blue' title='第三方登录 (OAuth)' subtitle='Google / GitHub / OIDC 绑定与白名单' kind='oauth' />
-        {session ? (
-          <ListItem
-            icon='shield'
-            iconTone='amber'
-            title='新账号默认禁用'
-            subtitle='新添加账号先禁用，配好独立代理后手动启用'
-            trailing={<CommonSwitch checked={disabled} disabled={busy} onChange={next => void toggle(next)} />}
-          />
-        ) : null}
-        <SubEntry icon='shield' tone='green' title='登录保护与 IP 黑名单' subtitle='防爆破阈值与封禁列表' onClick={() => setPage('ip-blacklist')} />
+        <LegacyJump icon='bell' tone='rose' title='通知渠道与事件设置' subtitle='Webhook / Telegram / Bark 配置与测试推送' kind='notifications' />
       </ListGroup>
     </>
   )
@@ -242,19 +264,17 @@ function AccountOverview({ setPage }: { setPage: (p: string) => void }) {
 function GeneralOverview() {
   const [loginNoAutoOpen, setLoginNoAutoOpen] = useLoginNoAutoOpen()
   return (
-    <>
-      <ListGroup>
-        <ListItem
-          icon='link'
-          iconTone='blue'
-          title='不自动打开系统浏览器'
-          subtitle='仅生成只读授权链接供复制，不自动跳转浏览器'
-          trailing={<CommonSwitch checked={loginNoAutoOpen} onChange={setLoginNoAutoOpen} />}
-        />
-        <LegacyJump icon='dollar' tone='green' title='模型计价与汇率' subtitle='自定义单价、提供商倍率与货币' kind='pricing' />
-        <LegacyJump icon='clock' tone='amber' title='余额查询调度' subtitle='调用后补查与空闲降频' kind='usage-schedule' />
-      </ListGroup>
-    </>
+    <ListGroup>
+      <ListItem
+        icon='link'
+        iconTone='blue'
+        title='不自动打开系统浏览器'
+        subtitle='仅生成只读授权链接供复制，不自动跳转浏览器'
+        trailing={<CommonSwitch checked={loginNoAutoOpen} onChange={setLoginNoAutoOpen} />}
+      />
+      <LegacyJump icon='dollar' tone='green' title='模型计价与汇率' subtitle='自定义单价、提供商倍率与货币' kind='pricing' />
+      <LegacyJump icon='clock' tone='amber' title='余额查询调度' subtitle='调用后补查与空闲降频' kind='usage-schedule' />
+    </ListGroup>
   )
 }
 
@@ -276,11 +296,7 @@ function DisplayOverview() {
       />
       <SectionHeader title='界面语言' />
       <CommonCard>
-        <select
-          className='fc-input'
-          value={currentLocale}
-          onChange={e => setLocale(e.target.value)}
-        >
+        <select className='fc-input' value={currentLocale} onChange={e => setLocale(e.target.value)}>
           <option value='auto'>{t('跟随系统')}</option>
           {localeOptions().map(o => (
             <option key={o.code} value={o.code}>
@@ -301,6 +317,97 @@ function DisplayOverview() {
         value={unitsPref}
         onChange={next => store.setUnitsPref(next as 'auto' | 'zh' | 'en')}
       />
+    </>
+  )
+}
+
+function GatewayOverview({ setPage }: { setPage: (p: string) => void }) {
+  const { server, servers, packaged, session, loading, sessionError } = useStore()
+  const [probing, setProbing] = useState(false)
+  const localGateway = localGatewayAvailable()
+
+  const checkServer = async () => {
+    if (!server?.base || probing) return
+    setProbing(true)
+    try {
+      const res = await probe(server.base)
+      if (res.ok) {
+        store.toast(
+          `网关在线${res.version ? ` v${res.version}` : ''} · 延迟 ${res.latencyMs ?? 1} ms`,
+          'success',
+        )
+      } else {
+        store.toast('无法连接网关，请检查服务器地址', 'danger')
+      }
+    } finally {
+      setProbing(false)
+    }
+  }
+
+  return (
+    <>
+      <ListGroup>
+        {localGateway ? (
+          <LocalGatewayRows
+            onOpenGateway={() => store.openSheet({ kind: 'gateway' })}
+            onOpenBackgroundRun={() => store.openSheet({ kind: 'background-run' })}
+          />
+        ) : (
+          <ListItem
+            icon='server'
+            iconTone='blue'
+            title={server?.name || (server?.base ? baseLabel(server.base) : t('未配置服务器'))}
+            subtitle={server?.base || t('点击添加网关服务器地址')}
+            trailing={
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <TonalChip
+                  tone={
+                    sessionError ? 'danger' : loading ? 'primary' : session ? 'success' : 'neutral'
+                  }
+                >
+                  {sessionError ? t('离线') : loading ? t('连接中') : session ? t('在线') : t('未连接')}
+                </TonalChip>
+                <button
+                  type='button'
+                  className='fc-btn is-sm is-pill'
+                  disabled={probing}
+                  onClick={e => {
+                    e.stopPropagation()
+                    void checkServer()
+                  }}
+                >
+                  {probing ? t('测速中') : t('测速')}
+                </button>
+              </div>
+            }
+            chevron={packaged}
+            onClick={() => packaged && store.openSheet({ kind: 'servers' })}
+          />
+        )}
+        <ListItem
+          icon='globe'
+          iconTone='blue'
+          title='网关服务器'
+          subtitle={
+            localGateway
+              ? `已存 ${servers.length} 台 · 当前 ${server?.name || (server?.base ? baseLabel(server.base) : '')}`
+              : `已配置 ${servers.length} 台 · 添加或切换远端服务器`
+          }
+          chevron
+          onClick={() => store.openSheet({ kind: 'servers' })}
+        />
+      </ListGroup>
+
+      <SectionHeader title='转发与请求处理' />
+      <ListGroup>
+        <LegacyJump icon='sliders' tone='blue' title='转发与超时' subtitle='自动续写、失败重试、连接超时与协议兼容' kind='forwarding-config' />
+        <SubEntry icon='edit' tone='violet' title='系统提示词规则' subtitle='默认提示词与按条件追加/替换' onClick={() => setPage('prompt-rules')} />
+        <SubEntry icon='clock' tone='amber' title='排队等待' subtitle='上游繁忙时的排队次数与等待秒数' onClick={() => setPage('queue')} />
+        <SubEntry icon='activity' tone='green' title='流式心跳保活' subtitle='流式空闲期心跳开关与间隔' onClick={() => setPage('keepalive')} />
+        <SubEntry icon='cube' tone='violet' title='会话图片压缩' subtitle='图片缩放边长、质量与阈值' onClick={() => setPage('image-compress')} />
+        <SubEntry icon='globe' tone='blue' title='网页工具调用' subtitle='网页模型工具模拟与能力列表' onClick={() => setPage('web-tools')} />
+        <SubEntry icon='link' tone='blue' title='客户端识别规则' subtitle='请求头识别与来源声明' onClick={() => setPage('client-id')} />
+      </ListGroup>
     </>
   )
 }
@@ -427,6 +534,8 @@ function DataOverview({ setPage }: { setPage: (p: string) => void }) {
         <SubEntry icon='database' tone='blue' title='整库备份与恢复' subtitle='导出加密 .a2ab 备份 / 从备份恢复' onClick={() => setPage('backup')} />
         <SubEntry icon='refresh' tone='green' title='云同步' subtitle='WebDAV / S3 自动同步与远端快照恢复' onClick={() => setPage('cloud-sync')} />
         <SubEntry icon='clock' tone='amber' title='数据保留与日志记录' subtitle='日志开关与自动清理上限' onClick={() => setPage('retention')} />
+        <LegacyJump icon='activity' tone='green' title='请求日志' subtitle='查看每次模型调用的状态码、耗时与 Token' kind='requests' />
+        <LegacyJump icon='terminal' tone='blue' title='运行日志' subtitle='查看网关系统事件与调试日志' kind='logs' />
       </ListGroup>
       <SectionHeader title='数据库存储' />
       <CommonCard>
@@ -448,6 +557,43 @@ function DataOverview({ setPage }: { setPage: (p: string) => void }) {
   )
 }
 
+function NavigationOverview({ goBack }: { goBack: () => void }) {
+  const { navTabs } = useStore()
+  return (
+    <ListGroup>
+      {FEATURE_TAB_ORDER.map(id => {
+        const meta = getTabMeta(id)
+        const pinned = navTabs.includes(id)
+        return (
+          <ListItem
+            key={id}
+            icon={meta.icon}
+            iconTone={FEATURE_TAB_TONES[id]}
+            title={t(meta.label)}
+            subtitle={t(meta.subtitle)}
+            trailing={
+              pinned ? <span style={{ fontSize: 11.5, color: 'var(--fc-text-tertiary)' }}>{t('底部栏')}</span> : undefined
+            }
+            chevron
+            onClick={() => {
+              goBack()
+              store.setTab(id)
+            }}
+          />
+        )
+      })}
+      <ListItem
+        icon='sliders'
+        iconTone='violet'
+        title={t('自定义底部导航栏')}
+        subtitle={t('已固定 {n} 项，调整顺序与标签', { n: navTabs.length })}
+        chevron
+        onClick={() => store.openSheet({ kind: 'nav-customizer' })}
+      />
+    </ListGroup>
+  )
+}
+
 function SystemOverview() {
   const { session, server } = useStore()
   const [storage, setStorage] = useState<StorageSummary | null>(null)
@@ -461,7 +607,7 @@ function SystemOverview() {
     }
   }, [server?.base])
 
-  const isLocal = localGatewayAvailable() && server?.id === 'local'
+  const isLocal = localGatewayAvailable() && server?.id === LOCAL_SERVER_ID
   const infoText = [
     `App 版本：${APP_VERSION}`,
     `网关版本：${gwVersion || '未知'}`,
@@ -528,4 +674,3 @@ function AboutOverview() {
     </>
   )
 }
-

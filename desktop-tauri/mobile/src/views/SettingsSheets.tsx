@@ -12,7 +12,6 @@ import {
   saveAutoContinue,
   saveCompatSwitch,
   saveDebugMode,
-  savePrivacyQuickSettings,
   saveRetrySettings,
   saveTimeoutSettings,
   type ForwardingBundle,
@@ -1036,98 +1035,6 @@ export function ForwardingConfigSheet({ onClose }: { onClose: () => void }) {
         />
         <ListItem
           icon='sliders'
-          title='关键词替换'
-          subtitle='按词表替换或删除出站请求中的指定文本与表头'
-          trailing={
-            <CommonSwitch
-              checked={Boolean(bundle?.sanitize)}
-              onChange={async next => {
-                const prev = bundle
-                setBundle(cur => (cur ? { ...cur, sanitize: next } : cur))
-                try {
-                  await saveCompatSwitch('sanitize', next)
-                  store.toast('已更新关键词替换', 'success')
-                } catch (err) {
-                  setBundle(prev)
-                  store.toast(err instanceof Error ? err.message : '保存失败', 'danger')
-                }
-              }}
-            />
-          }
-        />
-        <ListItem
-          icon='shield'
-          title='隐私脱敏'
-          subtitle='转发前遮罩密钥、钱包与个人隐私并在响应时还原（配置不参与云同步）'
-          trailing={
-            <CommonSwitch
-              checked={Boolean(bundle?.privacyEnabled)}
-              onChange={async next => {
-                const prev = bundle
-                setBundle(cur => (cur ? { ...cur, privacyEnabled: next } : cur))
-                try {
-                  const res = await savePrivacyQuickSettings({
-                    enabled: next,
-                    revision: prev?.privacyRevision || undefined,
-                  })
-                  setBundle(cur =>
-                    cur
-                      ? {
-                          ...cur,
-                          privacyEnabled: res.enabled ?? next,
-                          privacyEphemeral: res.ephemeralPlaceholders ?? cur.privacyEphemeral,
-                          privacyRevision: res.revision ?? cur.privacyRevision,
-                        }
-                      : cur,
-                  )
-                  store.toast('已更新隐私脱敏', 'success')
-                } catch (err) {
-                  const latest = await fetchForwardingBundle().catch(() => prev)
-                  if (latest) setBundle(latest)
-                  store.toast(err instanceof Error ? err.message : '更新隐私脱敏失败', 'danger')
-                }
-              }}
-            />
-          }
-        />
-        {bundle?.privacyEnabled ? (
-          <ListItem
-            icon='shield'
-            title='每次请求随机隐藏占位符类型'
-            subtitle='隐私更强但会降低提示词缓存，且不支持引用上游历史会话'
-            trailing={
-              <CommonSwitch
-                checked={Boolean(bundle?.privacyEphemeral)}
-                onChange={async next => {
-                  const prev = bundle
-                  setBundle(cur => (cur ? { ...cur, privacyEphemeral: next } : cur))
-                  try {
-                    const res = await savePrivacyQuickSettings({
-                      ephemeralPlaceholders: next,
-                      revision: prev?.privacyRevision || undefined,
-                    })
-                    setBundle(cur =>
-                      cur
-                        ? {
-                            ...cur,
-                            privacyEphemeral: res.ephemeralPlaceholders ?? next,
-                            privacyRevision: res.revision ?? cur.privacyRevision,
-                          }
-                        : cur,
-                    )
-                    store.toast('已更新占位符策略', 'success')
-                  } catch (err) {
-                    const latest = await fetchForwardingBundle().catch(() => prev)
-                    if (latest) setBundle(latest)
-                    store.toast(err instanceof Error ? err.message : '更新占位符策略失败', 'danger')
-                  }
-                }}
-              />
-            }
-          />
-        ) : null}
-        <ListItem
-          icon='sliders'
           title='Developer 角色自动降级'
           subtitle='将 developer 角色转为 system 兼容更多上游'
           trailing={
@@ -1139,48 +1046,6 @@ export function ForwardingConfigSheet({ onClose }: { onClose: () => void }) {
                 try {
                   await saveCompatSwitch('developer-role-compat', next)
                   store.toast('已更新角色兼容', 'success')
-                } catch (err) {
-                  setBundle(prev)
-                  store.toast(err instanceof Error ? err.message : '保存失败', 'danger')
-                }
-              }}
-            />
-          }
-        />
-        <ListItem
-          icon='globe'
-          title='允许浏览器跨域 (CORS)'
-          subtitle='允许外部网页前端直连网关 /v1 接口'
-          trailing={
-            <CommonSwitch
-              checked={Boolean(bundle?.corsEnabled)}
-              onChange={async next => {
-                const prev = bundle
-                setBundle(cur => (cur ? { ...cur, corsEnabled: next } : cur))
-                try {
-                  await saveCompatSwitch('cors', next)
-                  store.toast('已更新 CORS 设置', 'success')
-                } catch (err) {
-                  setBundle(prev)
-                  store.toast(err instanceof Error ? err.message : '保存失败', 'danger')
-                }
-              }}
-            />
-          }
-        />
-        <ListItem
-          icon='activity'
-          title='额度快照只读接口'
-          subtitle='允许网关 Key 只读查询缓存额度（/v1/quota）'
-          trailing={
-            <CommonSwitch
-              checked={Boolean(bundle?.quotaApiEnabled)}
-              onChange={async next => {
-                const prev = bundle
-                setBundle(cur => (cur ? { ...cur, quotaApiEnabled: next } : cur))
-                try {
-                  await saveCompatSwitch('quota-api', next)
-                  store.toast('已更新额度快照接口设置', 'success')
                 } catch (err) {
                   setBundle(prev)
                   store.toast(err instanceof Error ? err.message : '保存失败', 'danger')

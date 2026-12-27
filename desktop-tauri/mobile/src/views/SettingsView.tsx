@@ -1,466 +1,113 @@
-import { useEffect, useState } from 'react'
-import { compactRequestsDb, fetchGatewayConfig, fetchStorageInfo, saveGatewayConfig, type StorageSummary } from '../core/api'
-import { logout } from '../core/auth'
-import { probe } from '../core/client'
-import { formatBytes, formatNumber } from '../core/format'
-import { localeOptions, rawLocale, t } from '../core/i18n'
-import { baseLabel, LOCAL_SERVER_ID, localGatewayAvailable } from '../core/servers'
-import { store, useStore, type TabId } from '../core/store'
-import { APP_VERSION } from '../core/updater'
+import { useState } from 'react'
+import { useBackLayer } from '../core/back-layers'
+import { t } from '../core/i18n'
+import { store, type SheetState, type TabId } from '../core/store'
+import { CommonScaffold, ListGroup, ListItem, SearchField } from '../ui/components'
 import {
-  CommonScaffold,
-  CommonSwitch,
-  getTabMeta,
-  ListGroup,
-  ListItem,
-  SectionHeader,
-  type IconTone,
-  TonalChip,
-} from '../ui/components'
-import { LocalGatewayRows } from './LocalGatewayRows'
-import { SearchField } from '../ui/components'
-import { SETTINGS_CATEGORIES, SETTINGS_SEARCH_INDEX, getSettingsCategory } from './settings-center/catalog'
+  SETTINGS_CATEGORIES,
+  SETTINGS_SEARCH_INDEX,
+  SUBPAGE_TITLES,
+  getSettingsCategory,
+} from './settings-center/catalog'
+import { renderCategoryOverview, renderCategorySubPage } from './settings-center/SettingsCategoryViews'
 
 /**
- * 设置页信息架构（Quiet Precision：功能逐行罗列、按用途域聚类排序）：
- *   1. 网关：本机网关 / 网关服务器 / 后台运行；
- *   2. 功能导航：全部功能模块逐行直达（不再收进「更多功能」网格），已固定到底栏的带小标；
- *   3. 外观与偏好：主题 / 语言 / 数据单位各占一行，点击直接定位到对应控件；
- *   4. 运行与计费 / 通知与安全 / 日志与数据 / 应用；最底部「设置」分组为 Web 设置原生移植功能；
- *   5. 运行与计费：转发超时 / 余额调度 / 模型计价；
- *   6. 通知与安全：系统通知 / 新账号默认禁用 / 密码 / OAuth / 退出；
- *   7. 日志与数据、应用更新。
+ * 「设置」标签页 = 整个页面的原生设置中心。
+ *
+ * 三级整页导航（不再是弹窗或页面下半截的嵌入块）：
+ *   1. 目录页：搜索框 + Web 设置式纯图标分类行（账户 / 通知 / 通用 / 显示 / 网关 /
+ *      代理 / 安全 / 数据 / 功能导航 / 版本信息 / 关于与更新）；
+ *   2. 分类页：点分类整页进入，顶栏带返回箭头，分类内各项就地交互或继续进入子页；
+ *   3. 子页：整页打开具体设置（提示词规则、备份恢复、云同步等），返回回到所属分类。
+ *
+ * 原设置页的「网关 / 功能导航 / 外观与偏好 / 运行与计费 / 通知与安全 / 日志与数据 /
+ * 应用」等分组功能已全部归入对应的分类，同一功能只保留一处入口。
  */
-const FEATURE_TAB_ORDER: readonly TabId[] = [
-  'dashboard',
-  'chat',
-  'models',
-  'routing',
-  'keys',
-  'accounts',
-  'checkin',
-  'scheduled',
-  'plugins',
-]
-
-const FEATURE_TAB_TONES: Partial<Record<TabId, IconTone>> = {
-  dashboard: 'blue',
-  chat: 'blue',
-  models: 'violet',
-  routing: 'green',
-  keys: 'rose',
-  accounts: 'blue',
-  checkin: 'amber',
-  scheduled: 'amber',
-  plugins: 'violet',
-}
-
-const VALUE_TEXT_STYLE = {
-  fontSize: 13,
-  color: 'var(--fc-text-secondary)',
-  maxWidth: 168,
-  overflow: 'hidden',
-  textOverflow: 'ellipsis',
-  whiteSpace: 'nowrap',
-} as const
-
 export function SettingsView() {
-  const {
-    server,
-    servers,
-    packaged,
-    theme,
-    unitsPref,
-    navTabs,
-    session,
-    loading,
-    sessionError,
-    revision,
-    mobileUpdate,
-  } = useStore()
-  const [newAccountsDisabled, setNewAccountsDisabled] = useState(false)
-  const [newAccountsDisabledBusy, setNewAccountsDisabledBusy] = useState(false)
-  const [storage, setStorage] = useState<StorageSummary | null>(null)
-  const [compacting, setCompacting] = useState(false)
-  const [probing, setProbing] = useState(false)
-  const [settingsQuery, setSettingsQuery] = useState('')
+  const [categoryId, setCategoryId] = useState<string | null>(null)
+  const [page, setPage] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
 
-  useEffect(() => {
-    if (!session) return
-    const controller = new AbortController()
-    fetchGatewayConfig(controller.signal)
-      .then(cfg => setNewAccountsDisabled(cfg?.newAccountsDisabledByDefault === true))
-      .catch(() => {})
-    return () => controller.abort()
-  }, [session, server, revision])
+  // Android 硬件返回键：子页 → 分类页 → 设置目录页（后注册的层先响应）
+  useBackLayer(Boolean(categoryId), () => {
+    setPage(null)
+    setCategoryId(null)
+  })
+  useBackLayer(Boolean(page), () => setPage(null))
 
-  useEffect(() => {
-    const controller = new AbortController()
-    fetchStorageInfo(controller.signal)
-      .then(info => setStorage(info))
-      .catch(() => {})
-    return () => controller.abort()
-  }, [revision, server?.base])
+  if (categoryId) {
+    const cat = getSettingsCategory(categoryId)
+    return (
+      <CommonScaffold
+        title={page ? t(SUBPAGE_TITLES[page] || cat.label) : t(cat.label)}
+        onBack={
+          page
+            ? () => setPage(null)
+            : () => {
+                setPage(null)
+                setCategoryId(null)
+              }
+        }
+      >
+        {page
+          ? renderCategorySubPage(page, cat, () => setPage(null))
+          : renderCategoryOverview(categoryId, setPage, () => {
+              setPage(null)
+              setCategoryId(null)
+            })}
+      </CommonScaffold>
+    )
+  }
 
-  async function toggleNewAccountsDisabled(next: boolean) {
-    if (!session || newAccountsDisabledBusy) return
-    const prev = newAccountsDisabled
-    setNewAccountsDisabled(next)
-    setNewAccountsDisabledBusy(true)
-    try {
-      const saved = await saveGatewayConfig({ newAccountsDisabledByDefault: next })
-      const val = typeof saved?.newAccountsDisabledByDefault === 'boolean' ? saved.newAccountsDisabledByDefault : next
-      setNewAccountsDisabled(val)
-      store.toast(val ? t('已开启：新导入/添加的账号将默认设为禁用') : t('已关闭：新导入/添加的账号将默认启用'))
-    } catch (error) {
-      setNewAccountsDisabled(prev)
-      store.toast(t('保存失败：{message}', { message: error instanceof Error ? error.message : String(error) }))
-    } finally {
-      setNewAccountsDisabledBusy(false)
+  const q = query.trim().toLowerCase()
+  const matches = q
+    ? SETTINGS_SEARCH_INDEX.filter(item => {
+        const cat = getSettingsCategory(item.categoryId)
+        return `${item.title} ${item.keywords} ${cat.label}`.toLowerCase().includes(q)
+      })
+    : []
+
+  const openSearchItem = (item: (typeof SETTINGS_SEARCH_INDEX)[number]) => {
+    if (item.tab) {
+      setQuery('')
+      store.setTab(item.tab as TabId)
+      return
     }
-  }
-
-  const handleCompactDb = async () => {
-    if (compacting) return
-    setCompacting(true)
-    try {
-      await compactRequestsDb()
-      store.toast('数据库压缩整理完成', 'success')
-      const fresh = await fetchStorageInfo().catch(() => null)
-      if (fresh) setStorage(fresh)
-    } catch (err) {
-      store.toast(err instanceof Error ? err.message : '压缩失败', 'danger')
-    } finally {
-      setCompacting(false)
+    if (item.sheet) {
+      setQuery('')
+      store.openSheet({ kind: item.sheet } as SheetState)
+      return
     }
+    setCategoryId(item.categoryId)
+    setPage(item.page ?? null)
   }
-
-  const handleCheckGateway = async () => {
-    if (!server?.base || probing) return
-    setProbing(true)
-    try {
-      const res = await probe(server.base)
-      if (res.ok) {
-        store.toast(
-          `网关在线${res.version ? ` v${res.version}` : ''} · 延迟 ${res.latencyMs ?? 1} ms`,
-          'success',
-        )
-      } else {
-        store.toast('无法连接网关，请检查服务器地址', 'danger')
-      }
-    } finally {
-      setProbing(false)
-    }
-  }
-
-  const handleLogout = async () => {
-    await logout()
-    store.clearCredentials()
-    store.toast('已退出当前网关会话', 'info')
-  }
-
-  const localGateway = localGatewayAvailable()
-  const currentLocale = rawLocale()
-  const localeLabel =
-    currentLocale === 'auto'
-      ? t('跟随系统')
-      : localeOptions().find(o => o.code === currentLocale)?.label || t('跟随系统')
-  const themeLabel = theme === 'system' ? t('跟随系统') : theme === 'light' ? t('浅色') : t('深色')
-  const unitsLabel = unitsPref === 'auto' ? t('跟随设置') : unitsPref === 'zh' ? '万 / 亿' : 'k / M / B'
-  const updateAvailable = mobileUpdate?.hasUpdate === true
 
   return (
     <CommonScaffold title={t('设置')}>
-      <SectionHeader title={t('网关')} />
-      <ListGroup>
-        {localGateway ? (
-          <LocalGatewayRows
-            onOpenGateway={() => store.openSheet({ kind: 'gateway' })}
-            onOpenBackgroundRun={() => store.openSheet({ kind: 'background-run' })}
-          />
+      <SearchField value={query} onChange={setQuery} placeholder={t('搜索设置…')} />
+      {q ? (
+        matches.length ? (
+          <ListGroup>
+            {matches.map(item => {
+              const cat = getSettingsCategory(item.categoryId)
+              return (
+                <ListItem
+                  key={`${item.categoryId}:${item.page || item.sheet || item.tab || item.title}`}
+                  icon={cat.icon}
+                  iconTone={cat.iconTone}
+                  title={t(item.title)}
+                  subtitle={t(cat.label)}
+                  chevron
+                  onClick={() => openSearchItem(item)}
+                />
+              )
+            })}
+          </ListGroup>
         ) : (
-          <ListItem
-            icon='server'
-            iconTone='blue'
-            title={server?.name || (server?.base ? baseLabel(server.base) : t('未配置服务器'))}
-            subtitle={server?.base || t('点击添加网关服务器地址')}
-            trailing={
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <TonalChip
-                  tone={
-                    sessionError ? 'danger' : loading ? 'primary' : session ? 'success' : 'neutral'
-                  }
-                >
-                  {sessionError ? t('离线') : loading ? t('连接中') : session ? t('在线') : t('未连接')}
-                </TonalChip>
-                <button
-                  type='button'
-                  className='fc-btn is-sm is-pill'
-                  disabled={probing}
-                  onClick={e => {
-                    e.stopPropagation()
-                    void handleCheckGateway()
-                  }}
-                >
-                  {probing ? t('测速中') : t('测速')}
-                </button>
-              </div>
-            }
-            chevron={packaged}
-            onClick={() => packaged && store.openSheet({ kind: 'servers' })}
-          />
-        )}
-        <ListItem
-          icon='globe'
-          iconTone='blue'
-          title='网关服务器'
-          subtitle={
-            localGateway
-              ? `已存 ${servers.length} 台 · 当前 ${server?.name || (server?.base ? baseLabel(server.base) : '')}`
-              : `已配置 ${servers.length} 台 · 添加或切换远端服务器`
-          }
-          chevron
-          onClick={() => store.openSheet({ kind: 'servers' })}
-        />
-      </ListGroup>
-
-      <SectionHeader title={t('功能导航')} trailing={<span style={{ fontSize: 11.5, color: 'var(--fc-text-tertiary)' }}>{t('点击直达')}</span>} />
-      <ListGroup>
-        {FEATURE_TAB_ORDER.map(id => {
-          const meta = getTabMeta(id)
-          const pinned = navTabs.includes(id)
-          return (
-            <ListItem
-              key={id}
-              icon={meta.icon}
-              iconTone={FEATURE_TAB_TONES[id]}
-              title={t(meta.label)}
-              subtitle={t(meta.subtitle)}
-              trailing={
-                pinned ? <span style={{ fontSize: 11.5, color: 'var(--fc-text-tertiary)' }}>{t('底部栏')}</span> : undefined
-              }
-              chevron
-              onClick={() => store.setTab(id)}
-            />
-          )
-        })}
-        <ListItem
-          icon='sliders'
-          iconTone='violet'
-          title={t('自定义底部导航栏')}
-          subtitle={t('已固定 {n} 项，调整顺序与标签', { n: navTabs.length })}
-          chevron
-          onClick={() => store.openSheet({ kind: 'nav-customizer' })}
-        />
-      </ListGroup>
-
-      <SectionHeader title={t('外观与偏好')} />
-      <ListGroup>
-        <ListItem
-          icon='moon'
-          iconTone='violet'
-          title={t('界面主题')}
-          trailing={<span style={VALUE_TEXT_STYLE}>{themeLabel}</span>}
-          chevron
-          onClick={() => store.openSheet({ kind: 'appearance', focus: 'theme' })}
-        />
-        <ListItem
-          icon='globe'
-          iconTone='blue'
-          title={t('界面语言')}
-          trailing={<span style={VALUE_TEXT_STYLE}>{localeLabel}</span>}
-          chevron
-          onClick={() => store.openSheet({ kind: 'appearance', focus: 'language' })}
-        />
-        <ListItem
-          icon='database'
-          iconTone='amber'
-          title={t('数据单位')}
-          trailing={<span style={VALUE_TEXT_STYLE}>{unitsLabel}</span>}
-          chevron
-          onClick={() => store.openSheet({ kind: 'appearance', focus: 'units' })}
-        />
-      </ListGroup>
-
-      <SectionHeader title={t('运行与计费')} />
-      <ListGroup>
-        <ListItem
-          icon='sliders'
-          iconTone='blue'
-          title='转发与超时'
-          subtitle='自动续写、失败重试、连接超时与协议兼容'
-          chevron
-          onClick={() => store.openSheet({ kind: 'forwarding-config' })}
-        />
-        <ListItem
-          icon='clock'
-          iconTone='amber'
-          title={t('余额查询调度')}
-          subtitle='调用后补查、空闲降频与同出口错峰'
-          chevron
-          onClick={() => store.openSheet({ kind: 'usage-schedule' })}
-        />
-        <ListItem
-          icon='dollar'
-          iconTone='green'
-          title='模型计价与汇率'
-          subtitle='自定义单价、提供商倍率与货币切换'
-          chevron
-          onClick={() => store.openSheet({ kind: 'pricing' })}
-        />
-      </ListGroup>
-
-      <SectionHeader title={t('通知与安全')} />
-      <ListGroup>
-        <ListItem
-          icon='bell'
-          iconTone='rose'
-          title='系统通知'
-          subtitle='登录与签到提醒（Webhook / Telegram / Bark）'
-          chevron
-          onClick={() => store.openSheet({ kind: 'notifications' })}
-        />
-        {session ? (
-          <ListItem
-            icon='shield'
-            iconTone='amber'
-            title={t('新账号默认禁用')}
-            subtitle={t('不自动查余额、签到或转发，配好独立代理后再手动启用')}
-            trailing={
-              <CommonSwitch
-                checked={newAccountsDisabled}
-                disabled={newAccountsDisabledBusy}
-                onChange={next => void toggleNewAccountsDisabled(next)}
-              />
-            }
-          />
-        ) : null}
-        <ListItem
-          icon='shield'
-          iconTone='violet'
-          title='修改管理员密码'
-          subtitle='更新当前网关管理面板的登录密码'
-          chevron
-          onClick={() => store.openSheet({ kind: 'password' })}
-        />
-        <ListItem
-          icon='link'
-          iconTone='blue'
-          title='第三方登录 (OAuth)'
-          subtitle='Google / GitHub / OIDC 白名单与账号绑定'
-          chevron
-          onClick={() => store.openSheet({ kind: 'oauth' })}
-        />
-        <ListItem
-          icon='logout'
-          iconTone='rose'
-          title={<span style={{ color: 'var(--fc-danger)' }}>退出当前网关登录</span>}
-          subtitle='清除本地保存的会话令牌与 API Key'
-          onClick={() => void handleLogout()}
-        />
-      </ListGroup>
-
-      <SectionHeader title={t('日志与数据')} />
-      <ListGroup>
-        <ListItem
-          icon='activity'
-          iconTone='green'
-          title='请求日志'
-          subtitle={
-            storage?.database?.requests !== undefined
-              ? `已记录 ${formatNumber(storage.database.requests)} 条下游调用明细`
-              : '查看每次模型调用的状态码、耗时与 Token'
-          }
-          chevron
-          onClick={() => store.openSheet({ kind: 'requests' })}
-        />
-        <ListItem
-          icon='terminal'
-          title='运行日志'
-          subtitle='查看网关系统事件与调试日志'
-          chevron
-          onClick={() => store.openSheet({ kind: 'logs' })}
-        />
-        <ListItem
-          icon='database'
-          iconTone='amber'
-          title='数据库空间'
-          subtitle={
-            storage?.database?.bytes
-              ? `当前占用 ${formatBytes(storage.database.bytes)}`
-              : '压缩整理历史数据库碎片'
-          }
-          trailing={
-            <button
-              type='button'
-              className='fc-btn is-tonal is-sm is-pill'
-              disabled={compacting}
-              onClick={e => {
-                e.stopPropagation()
-                void handleCompactDb()
-              }}
-            >
-              {compacting ? '整理中…' : '压缩整理'}
-            </button>
-          }
-        />
-      </ListGroup>
-
-      <SectionHeader title={t('应用')} />
-      <ListGroup>
-        <ListItem
-          icon='bolt'
-          iconTone='blue'
-          title='应用更新'
-          subtitle={
-            updateAvailable
-              ? `发现新版本 ${mobileUpdate?.latestVersion || ''}`
-              : `当前版本 v${APP_VERSION}`
-          }
-          trailing={updateAvailable ? <TonalChip tone='primary'>可更新</TonalChip> : undefined}
-          chevron
-          onClick={() => store.openSheet({ kind: 'app-update' })}
-        />
-      </ListGroup>
-
-
-      <SectionHeader title={t('设置')} trailing={<span style={{ fontSize: 11.5, color: 'var(--fc-text-tertiary)' }}>{t('原生设置中心')}</span>} />
-      <SearchField value={settingsQuery} onChange={setSettingsQuery} placeholder={t('搜索设置…')} />
-      {settingsQuery.trim() ? (
-        (() => {
-          const q = settingsQuery.trim().toLowerCase()
-          const matches = SETTINGS_SEARCH_INDEX.filter(item => {
-            const catLabel = getSettingsCategory(item.categoryId).label
-            return `${item.title} ${item.keywords} ${catLabel}`.toLowerCase().includes(q)
-          })
-          if (!matches.length) {
-            return (
-              <div style={{ padding: '10px 4px', fontSize: 12.5, color: 'var(--fc-text-secondary)' }}>
-                没有找到与「{settingsQuery.trim()}」匹配的原生设置
-              </div>
-            )
-          }
-          return (
-            <ListGroup>
-              {matches.slice(0, 40).map(item => {
-                const cat = getSettingsCategory(item.categoryId)
-                return (
-                  <ListItem
-                    key={`${item.categoryId}:${item.page || item.title}`}
-                    icon={cat.icon}
-                    iconTone={cat.iconTone}
-                    title={t(item.title)}
-                    subtitle={t(cat.label)}
-                    chevron
-                    onClick={() =>
-                      store.openSheet({ kind: 'settings-center', category: item.categoryId, page: item.page })
-                    }
-                  />
-                )
-              })}
-            </ListGroup>
-          )
-        })()
+          <div style={{ padding: '10px 4px', fontSize: 12.5, color: 'var(--fc-text-secondary)' }}>
+            没有找到与「{query.trim()}」匹配的设置
+          </div>
+        )
       ) : (
         <ListGroup>
           {SETTINGS_CATEGORIES.map(cat => (
@@ -470,15 +117,14 @@ export function SettingsView() {
               iconTone={cat.iconTone}
               title={t(cat.label)}
               chevron
-              onClick={() => store.openSheet({ kind: 'settings-center', category: cat.id })}
+              onClick={() => {
+                setCategoryId(cat.id)
+                setPage(null)
+              }}
             />
           ))}
         </ListGroup>
       )}
-
-      <div className='fc-settings-footer'>
-        {`Agent2API${localGateway ? ' 本地网关' : ''} · v${APP_VERSION}`}
-      </div>
     </CommonScaffold>
   )
 }
