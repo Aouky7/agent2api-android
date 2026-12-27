@@ -5,6 +5,7 @@ import './ui/flclash-controls.css'
 import './ui/flclash-stats.css'
 import './ui/flclash-plugins.css'
 import './ui/flclash-models.css'
+import './ui/flclash-routing.css'
 
 const container = document.getElementById('root')
 if (container) {

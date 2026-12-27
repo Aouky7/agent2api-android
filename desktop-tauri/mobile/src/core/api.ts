@@ -1206,6 +1206,7 @@ export type RouteSettings = {
   routingBreakerThreshold?: number
   routingBreakerTimeoutSeconds?: number
   routingBreakerSuccessThreshold?: number
+  providerPrefixedModels?: boolean
 }
 
 export type RouteQueueEntry = {
