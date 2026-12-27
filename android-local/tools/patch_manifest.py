@@ -150,6 +150,15 @@ def apply(root):
                 filt.children.insert(end_idx, act)
                 act.parent = filt
 
+    # activity（Web 设置桥接页：原生 WebView 免登打开网页端设置）
+    if component_by_name(app, 'activity', PKG + '.WebPanelActivity') is None:
+        add_component(app, 'activity', [
+            str_attr('name', PKG + '.WebPanelActivity'),
+            bool_attr('exported', False),
+            int_attr('configChanges', 0x80 | 0x400 | 0x20 | 0x200),  # orientation|screenSize|keyboardHidden|uiMode
+            int_attr('windowSoftInputMode', 0x10),  # adjustResize
+        ])
+
     # receiver（保活看门狗：显式广播，不导出）
     if component_by_name(app, 'receiver', PKG + '.KeepAliveReceiver') is None:
         add_component(app, 'receiver', [

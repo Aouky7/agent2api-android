@@ -65,7 +65,8 @@ CP="$BUILD/stub:$ANDROID_JAR:$(ls "$JARS"/*.jar | tr '\n' ':')"
 "$JAVA" -nowarn -d "$BUILD/classes" -cp "$CP" \
   "$JAVA_SRC/GatewayService.java" "$JAVA_SRC/LocalGatewayPlugin.java" "$JAVA_SRC/BootReceiver.java" \
   "$JAVA_SRC/LocalApkUpdaterPlugin.java" "$JAVA_SRC/LocalReleaseConnection.java" \
-  "$JAVA_SRC/FloatingBall.java" "$JAVA_SRC/KeepAlivePlugin.java" "$JAVA_SRC/KeepAliveReceiver.java"
+  "$JAVA_SRC/FloatingBall.java" "$JAVA_SRC/KeepAlivePlugin.java" "$JAVA_SRC/KeepAliveReceiver.java" \
+  "$JAVA_SRC/WebPanelActivity.java" "$JAVA_SRC/WebPanelPlugin.java"
 "$D8" --release --min-api 24 --lib "$ANDROID_JAR" --output "$BUILD/dex" \
   $(find "$BUILD/classes" -name '*.class')
 

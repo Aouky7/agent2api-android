@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { localeOptions, rawLocale, setLocale, t } from '../core/i18n'
 import { isChineseUnits, type UnitsPreference } from '../core/units'
 import { store, useStore, type ThemeMode } from '../core/store'
@@ -26,12 +26,32 @@ const UNITS_OPTIONS: ReadonlyArray<PickerOption<UnitsPreference>> = [
   { value: 'en', label: 'k / M / B', subtitle: '大数字统一按 k、M、B 显示' },
 ]
 
-/** 「设置 → 外观与偏好」：主题、语言、数据单位、浏览器打开方式。 */
-export function AppearanceSheet({ onClose }: { onClose: () => void }) {
+/** 「设置 → 外观与偏好」：主题、语言、数据单位、浏览器打开方式；支持从设置页对应行定位进入。 */
+export function AppearanceSheet({
+  focus,
+  onClose,
+}: {
+  focus?: 'theme' | 'language' | 'units'
+  onClose: () => void
+}) {
   const { theme, unitsPref } = useStore()
   const [loginNoAutoOpen, setLoginNoAutoOpen] = useLoginNoAutoOpen()
-  const [langPickerOpen, setLangPickerOpen] = useState(false)
-  const [unitsPickerOpen, setUnitsPickerOpen] = useState(false)
+  const [langPickerOpen, setLangPickerOpen] = useState(focus === 'language')
+  const [unitsPickerOpen, setUnitsPickerOpen] = useState(focus === 'units')
+  const themeCardRef = useRef<HTMLDivElement | null>(null)
+  const [themeHighlight, setThemeHighlight] = useState(focus === 'theme')
+
+  useEffect(() => {
+    if (focus !== 'theme') return undefined
+    const timer = window.setTimeout(() => {
+      themeCardRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    }, 80)
+    const fade = window.setTimeout(() => setThemeHighlight(false), 1800)
+    return () => {
+      window.clearTimeout(timer)
+      window.clearTimeout(fade)
+    }
+  }, [focus])
 
   const currentLocale = rawLocale()
   const localeList: PickerOption[] = [
@@ -48,6 +68,14 @@ export function AppearanceSheet({ onClose }: { onClose: () => void }) {
 
   return (
     <BottomSheet open title={t('外观与偏好')} onClose={onClose}>
+      <div
+        ref={themeCardRef}
+        style={{
+          borderRadius: 16,
+          transition: 'box-shadow 200ms ease',
+          boxShadow: themeHighlight ? '0 0 0 2px var(--fc-primary, #2563eb)' : 'none',
+        }}
+      >
       <CommonCard>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <span className='fc-list-icon-well tone-violet'>
@@ -62,6 +90,7 @@ export function AppearanceSheet({ onClose }: { onClose: () => void }) {
           onChange={next => store.setTheme(next)}
         />
       </CommonCard>
+      </div>
 
       <ListGroup>
         <ListItem

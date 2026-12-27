@@ -75,8 +75,9 @@ export type SheetState =
   | { kind: 'pricing'; provider?: string; model?: string; pricing?: import('./pricing').ModelPricingInfo | null; tab?: 'general' | 'model' | 'provider' }
   | { kind: 'background-run' }
   | { kind: 'gateway' }
-  | { kind: 'appearance' }
+  | { kind: 'appearance'; focus?: 'theme' | 'language' | 'units' }
   | { kind: 'all-features' }
+  | { kind: 'web-settings' }
   | { kind: 'app-update' }
   | null
 

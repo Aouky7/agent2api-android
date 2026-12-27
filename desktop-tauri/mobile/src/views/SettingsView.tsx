@@ -5,8 +5,9 @@ import { probe } from '../core/client'
 import { formatBytes, formatNumber } from '../core/format'
 import { localeOptions, rawLocale, t } from '../core/i18n'
 import { baseLabel, LOCAL_SERVER_ID, localGatewayAvailable } from '../core/servers'
-import { store, useStore } from '../core/store'
+import { store, useStore, type TabId } from '../core/store'
 import { APP_VERSION } from '../core/updater'
+import { canNativeWebBridge } from '../core/web-bridge'
 import {
   CommonScaffold,
   CommonSwitch,
@@ -14,19 +15,54 @@ import {
   ListGroup,
   ListItem,
   SectionHeader,
-  TAB_CATALOG,
+  type IconTone,
   TonalChip,
 } from '../ui/components'
 import { LocalGatewayRows } from './LocalGatewayRows'
 
 /**
- * 设置页只做「导航 + 摘要」：
- *   · 网关：本机网关 / 网关服务器 / 后台运行，一行看清状态，详情进 Sheet；
- *   · 功能与导航：更多功能（收进网格 Sheet）与底部导航自定义；
- *   · 外观与偏好：主题 / 语言 / 数据单位进 Sheet；
- *   · 运行与通知、日志与数据、账号与安全、应用更新按用途分区。
- * 具体控制项都放在对应的 Sheet 里，避免设置页堆满开关与按钮。
+ * 设置页信息架构（Quiet Precision：功能逐行罗列、按用途域聚类排序）：
+ *   1. 网关：本机网关 / 网关服务器 / 后台运行；
+ *   2. 功能导航：全部功能模块逐行直达（不再收进「更多功能」网格），已固定到底栏的带小标；
+ *   3. 外观与偏好：主题 / 语言 / 数据单位各占一行，点击直接定位到对应控件；
+ *   4. Web 面板设置：独立桥接设置页，免登直达网页版全部设置分类；
+ *   5. 运行与计费：转发超时 / 余额调度 / 模型计价；
+ *   6. 通知与安全：系统通知 / 新账号默认禁用 / 密码 / OAuth / 退出；
+ *   7. 日志与数据、应用更新。
  */
+const FEATURE_TAB_ORDER: readonly TabId[] = [
+  'dashboard',
+  'chat',
+  'models',
+  'routing',
+  'keys',
+  'accounts',
+  'checkin',
+  'scheduled',
+  'plugins',
+]
+
+const FEATURE_TAB_TONES: Partial<Record<TabId, IconTone>> = {
+  dashboard: 'blue',
+  chat: 'blue',
+  models: 'violet',
+  routing: 'green',
+  keys: 'rose',
+  accounts: 'blue',
+  checkin: 'amber',
+  scheduled: 'amber',
+  plugins: 'violet',
+}
+
+const VALUE_TEXT_STYLE = {
+  fontSize: 13,
+  color: 'var(--fc-text-secondary)',
+  maxWidth: 168,
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
+} as const
+
 export function SettingsView() {
   const {
     server,
@@ -122,9 +158,7 @@ export function SettingsView() {
   }
 
   const localGateway = localGatewayAvailable()
-  const hiddenTabs = TAB_CATALOG.filter(item => !navTabs.includes(item.id))
-  const hiddenSummary = hiddenTabs.map(item => t(item.label)).join(' · ')
-  const navSummary = navTabs.map(id => t(getTabMeta(id).label)).join(' · ')
+  const nativeBridge = canNativeWebBridge()
   const currentLocale = rawLocale()
   const localeLabel =
     currentLocale === 'auto'
@@ -132,7 +166,6 @@ export function SettingsView() {
       : localeOptions().find(o => o.code === currentLocale)?.label || t('跟随系统')
   const themeLabel = theme === 'system' ? t('跟随系统') : theme === 'light' ? t('浅色') : t('深色')
   const unitsLabel = unitsPref === 'auto' ? t('跟随设置') : unitsPref === 'zh' ? '万 / 亿' : 'k / M / B'
-  const appearanceSummary = `${themeLabel} · ${localeLabel} · ${unitsLabel}`
   const updateAvailable = mobileUpdate?.hasUpdate === true
 
   return (
@@ -176,53 +209,92 @@ export function SettingsView() {
             onClick={() => packaged && store.openSheet({ kind: 'servers' })}
           />
         )}
-        {localGateway && (servers.length > 1 || server?.id !== LOCAL_SERVER_ID) ? (
-          <ListItem
-            icon='globe'
-            iconTone='blue'
-            title='网关服务器'
-            subtitle={`已存 ${servers.length} 台 · 当前 ${server?.name || (server?.base ? baseLabel(server.base) : '')}`}
-            chevron
-            onClick={() => store.openSheet({ kind: 'servers' })}
-          />
-        ) : null}
+        <ListItem
+          icon='globe'
+          iconTone='blue'
+          title='网关服务器'
+          subtitle={
+            localGateway
+              ? `已存 ${servers.length} 台 · 当前 ${server?.name || (server?.base ? baseLabel(server.base) : '')}`
+              : `已配置 ${servers.length} 台 · 添加或切换远端服务器`
+          }
+          chevron
+          onClick={() => store.openSheet({ kind: 'servers' })}
+        />
       </ListGroup>
 
-      <SectionHeader title='功能与导航' />
+      <SectionHeader title={t('功能导航')} trailing={<span style={{ fontSize: 11.5, color: 'var(--fc-text-tertiary)' }}>{t('点击直达')}</span>} />
       <ListGroup>
-        {hiddenTabs.length > 0 ? (
-          <ListItem
-            icon='spark'
-            iconTone='amber'
-            title='更多功能'
-            subtitle={hiddenSummary}
-            chevron
-            onClick={() => store.openSheet({ kind: 'all-features' })}
-          />
-        ) : null}
+        {FEATURE_TAB_ORDER.map(id => {
+          const meta = getTabMeta(id)
+          const pinned = navTabs.includes(id)
+          return (
+            <ListItem
+              key={id}
+              icon={meta.icon}
+              iconTone={FEATURE_TAB_TONES[id]}
+              title={t(meta.label)}
+              subtitle={t(meta.subtitle)}
+              trailing={
+                pinned ? <span style={{ fontSize: 11.5, color: 'var(--fc-text-tertiary)' }}>{t('底部栏')}</span> : undefined
+              }
+              chevron
+              onClick={() => store.setTab(id)}
+            />
+          )
+        })}
         <ListItem
           icon='sliders'
           iconTone='violet'
           title={t('自定义底部导航栏')}
-          subtitle={navSummary}
+          subtitle={t('已固定 {n} 项，调整顺序与标签', { n: navTabs.length })}
           chevron
           onClick={() => store.openSheet({ kind: 'nav-customizer' })}
         />
       </ListGroup>
 
-      <SectionHeader title='外观与偏好' />
+      <SectionHeader title={t('外观与偏好')} />
       <ListGroup>
         <ListItem
           icon='moon'
           iconTone='violet'
-          title='主题、语言与数据单位'
-          subtitle={appearanceSummary}
+          title={t('界面主题')}
+          trailing={<span style={VALUE_TEXT_STYLE}>{themeLabel}</span>}
           chevron
-          onClick={() => store.openSheet({ kind: 'appearance' })}
+          onClick={() => store.openSheet({ kind: 'appearance', focus: 'theme' })}
+        />
+        <ListItem
+          icon='globe'
+          iconTone='blue'
+          title={t('界面语言')}
+          trailing={<span style={VALUE_TEXT_STYLE}>{localeLabel}</span>}
+          chevron
+          onClick={() => store.openSheet({ kind: 'appearance', focus: 'language' })}
+        />
+        <ListItem
+          icon='database'
+          iconTone='amber'
+          title={t('数据单位')}
+          trailing={<span style={VALUE_TEXT_STYLE}>{unitsLabel}</span>}
+          chevron
+          onClick={() => store.openSheet({ kind: 'appearance', focus: 'units' })}
         />
       </ListGroup>
 
-      <SectionHeader title='运行与通知' />
+      <SectionHeader title={t('Web 面板设置')} />
+      <ListGroup>
+        <ListItem
+          icon='globe'
+          iconTone='blue'
+          title='Web 设置桥接'
+          subtitle='网页端完整设置界面：通用、显示、网关、隐私、账户、数据、更新等'
+          trailing={nativeBridge ? <TonalChip tone='primary'>{t('免登')}</TonalChip> : undefined}
+          chevron
+          onClick={() => store.openSheet({ kind: 'web-settings' })}
+        />
+      </ListGroup>
+
+      <SectionHeader title={t('运行与计费')} />
       <ListGroup>
         <ListItem
           icon='sliders'
@@ -241,14 +313,6 @@ export function SettingsView() {
           onClick={() => store.openSheet({ kind: 'usage-schedule' })}
         />
         <ListItem
-          icon='bell'
-          iconTone='rose'
-          title='系统通知'
-          subtitle='登录与签到提醒（Webhook / Telegram / Bark）'
-          chevron
-          onClick={() => store.openSheet({ kind: 'notifications' })}
-        />
-        <ListItem
           icon='dollar'
           iconTone='green'
           title='模型计价与汇率'
@@ -258,7 +322,57 @@ export function SettingsView() {
         />
       </ListGroup>
 
-      <SectionHeader title='日志与数据' />
+      <SectionHeader title={t('通知与安全')} />
+      <ListGroup>
+        <ListItem
+          icon='bell'
+          iconTone='rose'
+          title='系统通知'
+          subtitle='登录与签到提醒（Webhook / Telegram / Bark）'
+          chevron
+          onClick={() => store.openSheet({ kind: 'notifications' })}
+        />
+        {session ? (
+          <ListItem
+            icon='shield'
+            iconTone='amber'
+            title={t('新账号默认禁用')}
+            subtitle={t('不自动查余额、签到或转发，配好独立代理后再手动启用')}
+            trailing={
+              <CommonSwitch
+                checked={newAccountsDisabled}
+                disabled={newAccountsDisabledBusy}
+                onChange={next => void toggleNewAccountsDisabled(next)}
+              />
+            }
+          />
+        ) : null}
+        <ListItem
+          icon='shield'
+          iconTone='violet'
+          title='修改管理员密码'
+          subtitle='更新当前网关管理面板的登录密码'
+          chevron
+          onClick={() => store.openSheet({ kind: 'password' })}
+        />
+        <ListItem
+          icon='link'
+          iconTone='blue'
+          title='第三方登录 (OAuth)'
+          subtitle='Google / GitHub / OIDC 白名单与账号绑定'
+          chevron
+          onClick={() => store.openSheet({ kind: 'oauth' })}
+        />
+        <ListItem
+          icon='logout'
+          iconTone='rose'
+          title={<span style={{ color: 'var(--fc-danger)' }}>退出当前网关登录</span>}
+          subtitle='清除本地保存的会话令牌与 API Key'
+          onClick={() => void handleLogout()}
+        />
+      </ListGroup>
+
+      <SectionHeader title={t('日志与数据')} />
       <ListGroup>
         <ListItem
           icon='activity'
@@ -304,49 +418,7 @@ export function SettingsView() {
         />
       </ListGroup>
 
-      <SectionHeader title='账号与安全' />
-      <ListGroup>
-        {session ? (
-          <ListItem
-            icon='shield'
-            iconTone='amber'
-            title={t('新账号默认禁用')}
-            subtitle={t('不自动查余额、签到或转发，配好独立代理后再手动启用')}
-            trailing={
-              <CommonSwitch
-                checked={newAccountsDisabled}
-                disabled={newAccountsDisabledBusy}
-                onChange={next => void toggleNewAccountsDisabled(next)}
-              />
-            }
-          />
-        ) : null}
-        <ListItem
-          icon='shield'
-          iconTone='violet'
-          title='修改管理员密码'
-          subtitle='更新当前网关管理面板的登录密码'
-          chevron
-          onClick={() => store.openSheet({ kind: 'password' })}
-        />
-        <ListItem
-          icon='link'
-          iconTone='blue'
-          title='第三方登录 (OAuth)'
-          subtitle='Google / GitHub / OIDC 白名单与账号绑定'
-          chevron
-          onClick={() => store.openSheet({ kind: 'oauth' })}
-        />
-        <ListItem
-          icon='logout'
-          iconTone='rose'
-          title={<span style={{ color: 'var(--fc-danger)' }}>退出当前网关登录</span>}
-          subtitle='清除本地保存的会话令牌与 API Key'
-          onClick={() => void handleLogout()}
-        />
-      </ListGroup>
-
-      <SectionHeader title='应用' />
+      <SectionHeader title={t('应用')} />
       <ListGroup>
         <ListItem
           icon='bolt'

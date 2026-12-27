@@ -24,6 +24,7 @@ import { NavCustomizerSheet } from './views/NavCustomizerSheet'
 import { BackgroundRunSheet } from './views/BackgroundRunSheet'
 import { AppearanceSheet } from './views/AppearanceSheet'
 import { AllFeaturesSheet } from './views/AllFeaturesSheet'
+import { WebSettingsBridgeSheet } from './views/WebSettingsBridgeSheet'
 import { AppUpdateSheet } from './views/AppUpdateSheet'
 import { GatewaySheet } from './views/GatewaySheet'
 import { RoutingView } from './views/RoutingView'
@@ -109,9 +110,11 @@ function ActiveSheetHost() {
     case 'gateway':
       return <GatewaySheet onClose={close} />
     case 'appearance':
-      return <AppearanceSheet onClose={close} />
+      return <AppearanceSheet focus={sheet.focus} onClose={close} />
     case 'all-features':
       return <AllFeaturesSheet onClose={close} />
+    case 'web-settings':
+      return <WebSettingsBridgeSheet onClose={close} />
     case 'app-update':
       return <AppUpdateSheet onClose={close} />
     default:

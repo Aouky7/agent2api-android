@@ -77,7 +77,7 @@ export function NavCustomizerSheet({ onClose }: { onClose: () => void }) {
       }
     >
       <div style={{ fontSize: 13, color: 'var(--fc-text-muted)', lineHeight: 1.5, padding: '0 2px' }}>
-        {t('未固定在底部的页面仍可通过「设置 → 更多功能」随时打开。')}
+        {t('未固定在底部的页面仍可通过「设置 → 功能导航」随时打开。')}
       </div>
 
       <SectionHeader title={t('已显示在导航栏 ({n})', { n: navTabs.length })} />

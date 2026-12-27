@@ -194,17 +194,36 @@ Things 3 的温度** 各取一部分，而不是照搬 iOS 的玻璃拟态（在
   `[data-theme="dark"]`（含 `--fc-glow`、`--fc-tone-*`）；通用组件样式在
   `flclash-controls.css`。支持 `prefers-reduced-motion`，焦点态有可见描边。
 
-设置页只做「导航 + 摘要」，控制项进对应 Sheet：
+设置页按用途域聚类、功能逐行罗列，复杂控制项进对应 Sheet 或桥接页：
 
 | 区块 | 内容 |
 | --- | --- |
-| 网关 | 本机网关（状态 / 端口 / 局域网摘要 → 本机网关详情 Sheet）、后台运行（→ 后台运行 Sheet）；本机网关版只有本地服务器时不再显示重复的「网关连接」行 |
-| 功能与导航 | 更多功能（未固定到底部导航的页面，收进两列网格 Sheet）、自定义底部导航栏 |
-| 外观与偏好 | 主题、语言、数据单位、浏览器打开方式 → 外观与偏好 Sheet |
-| 运行与通知 | 转发与超时、余额查询调度、系统通知、模型计价与汇率 |
+| 网关 | 本机网关（状态 / 端口 / 局域网摘要 → 本机网关详情 Sheet）、网关服务器、后台运行（→ 后台运行 Sheet） |
+| 功能导航 | 全部功能模块（总览 / 对话 / 模型 / 路由 / Key / 账号 / 签到 / 定时任务 / 插件）各占一行直达（已固定到底栏的带「底部栏」小标），以及自定义底部导航栏 |
+| 外观与偏好 | 界面主题、界面语言、数据单位各占一行，点击直达外观 Sheet 的对应控件/选择器 |
+| Web 面板设置 | Web 设置桥接 → 独立全屏桥接设置页，逐行列出网页端 9 个设置分类并免登直达 |
+| 运行与计费 | 转发与超时、余额查询调度、模型计价与汇率 |
+| 通知与安全 | 系统通知、新账号默认禁用、修改管理员密码、第三方登录、退出登录 |
 | 日志与数据 | 请求日志、运行日志、数据库空间（压缩整理） |
-| 账号与安全 | 新账号默认禁用、管理员密码、第三方登录、退出登录 |
 | 应用 | 应用更新（版本 / 可更新提示 → 应用更新 Sheet） |
+
+### Web 设置桥接（原生 WebView 免登直达）
+
+- 原生层新增 `WebPanelActivity.java`（全屏内嵌 WebView + 顶栏返回/刷新/浏览器打开）与
+  `WebPanelPlugin.java`（Capacitor 插件 `WebPanelBridge`），已在 `patch_manifest.py`、
+  `build_apk.py` 的 `PLUGINS_JSON` 与 `build-apk.sh` 编译列表中注册。
+- 为什么不用跨源 iframe：App 页面 origin 是 `https://localhost`，网关是 `http://127.0.0.1:3065`，
+  面板会话 Cookie 为 `HttpOnly + SameSite=Lax`，跨站 iframe 不回带 Cookie 也不能跨源写 localStorage。
+  原生 WebView 以网关地址作为顶层文档加载，先通过 `CookieManager` 写入会话 Cookie
+  （`access.refresh`），再加载 `/?from=login` 防 302 登录跳转（`web_shim` 会自动抹掉该参数）。
+- 自动登录与定位：页面加载完成后注入官方 `web_shim` 的 `localStorage` 键
+  （`agent2api.panelAuth` / `agent2api.webKey` / `workbuddy-desktop-page=settings` /
+  `workbuddy-desktop-settings-cat` 与新手引导完成标记），自动跳过首次新手引导，切到设置页并
+  点击 `.settings-nav-item[data-cat]` 进入移动端分类详情（而非停在分类列表）。
+- 令牌链安全：关闭页面时把 Web 端 `web_shim` 续期轮换后的最新 `access/refresh/expiresAt`
+  通过 Activity Result 回传给 JS，写回 App 的 `storeServerAuth`，避免 App 与 WebView 各自轮换
+  同一条 refresh 链导致旧 refresh 重用整链作废。
+- 非原生环境（PWA / 浏览器）自动回落系统浏览器打开网关面板，并在桥接页提供「在浏览器打开」。
 
 ## 总览页：移动端报表（v3.7.5-android.7 起）
 
