@@ -149,17 +149,30 @@ MainActivity（官方 dex）
 - 公开镜像的可用性参考（2026-12）：
   <https://zachthinking.github.io/posts/github-proxy-mirror/>。
 
-发布新版本（维护者步骤）：
+发布新版本（维护者步骤 — 推荐 GitHub Actions）：
+
+1. 确认目标版本号与更新日志（需用户确认）后，把 Release 说明写入 `docs/releases/<tag>.md`（例如 `docs/releases/v3.7.6-android.20.md`），提交并推送 `main`。
+2. 打 tag 并推送：
+
+   ```bash
+   git tag -a v3.7.6-android.20 -m "v3.7.6-android.20"
+   git push origin main v3.7.6-android.20
+   ```
+
+3. 推送 tag 会自动触发 `.github/workflows/android-apk.yml`（**Android APK (Local Gateway)**）：
+   - 交叉编译 arm64 网关、`npm ci` + 构建 mobile 前端、`fetch-deps.sh` 拉官方底包与 jar；
+   - 用仓库 Secrets 里的签名密钥签出 APK 与 `.sha256`；
+   - 校验 `versionCode` / `versionName` / 关键插件 / 无 WebPanel 残留；
+   - 上传 Actions artifact，并自动创建/更新 GitHub Release（上传 APK 与 sha256）。
+   - 也可在 Actions 页面手动 `workflow_dispatch`：填写 `ref`、`release_tag`，勾选 `publish_release` 后发布；不勾选只出 artifact、不动 Release。
+4. 需要的 4 个仓库 Secrets（与上游命名一致）：`ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`。签名必须继续使用同一把 keystore，否则已装用户无法覆盖升级。
+
+本地离线打包（备用，需本机 JDK 21 / Android SDK / NDK / Rust 交叉工具链；日常不再需要）：
 
 ```bash
 cd android-local
-RELEASE_TAG=v3.7.5-android.2 ./build-apk.sh
-cd ..
-git commit -am "release: v3.7.5-android.2"
-git tag -a v3.7.5-android.2 -m "v3.7.5-android.2"
-git push origin main --tags
-gh release create v3.7.5-android.2 android-local/build/Agent2API-LocalGateway-3.7.5-arm64.apk \
-  android-local/build/Agent2API-LocalGateway-3.7.5-arm64.apk.sha256
+RELEASE_TAG=v3.7.6-android.20 ./build-apk.sh
+# 产物：android-local/build/Agent2API-LocalGateway-3.7.5-arm64.apk (+ .sha256)
 ```
 
 App 巡检到该 Release（tag 换算的 versionCode 大于当前安装包）后就会提示更新。

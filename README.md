@@ -106,7 +106,7 @@ APK 里同时包含三样东西：
 | `desktop-tauri/src-tauri/server/` | Rust 网关服务端源码（编译为 `libagent2api-server.so`） |
 | `docs/` | 上游开发文档、README 多语言版本、本仓库的 Android 测试指引 |
 
-构建方式、环境依赖（JDK 21 / Android SDK / NDK / Rust 交叉工具链）和离线打包步骤见 **[android-local/README.md](./android-local/README.md)**。  
+APK 现在由 **GitHub Actions** 自动构建：推送 `v*-android.*` tag 或手动触发 [Android APK (Local Gateway)](https://github.com/Aouky7/agent2api-android/actions/workflows/android-apk.yml) 工作流，会编译 arm64 网关、构建前端、打包签名 APK 与 `.sha256`，并在 tag 推送时自动创建/更新 GitHub Release。签名材料保存在仓库 Secrets，源码与离线打包脚本说明见 **[android-local/README.md](./android-local/README.md)**。  
 Android 版本分支的更新记录见 [Releases](https://github.com/Aouky7/agent2api-android/releases)。
 
 ## ⬆️ 上游与许可
