@@ -115,6 +115,8 @@ permissions:
 
 jobs:
   dispatch:
+    # Android 本地网关的 tag（v*-android.*）由 android-apk.yml 构建，不走上游派发
+    if: github.event_name == 'workflow_dispatch' || !contains(github.ref_name, '-android.')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

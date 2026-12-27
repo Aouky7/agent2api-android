@@ -1,0 +1,293 @@
+name: Android APK (Local Gateway)
+
+# 全自动构建「Agent2API 本地网关」APK：
+#   1. 交叉编译 Rust 网关（aarch64-linux-android，内嵌进 APK）
+#   2. 构建 mobile 前端 + fetch 官方底包 / jar
+#   3. 用仓库 Secrets 里的签名密钥签出 APK + sha256
+#   4. 上传 artifact；tag 推送时自动创建/更新 GitHub Release
+#
+# 触发：
+#   · push tag `v*-android.*`（自动发布 Release）
+#   · 手动 workflow_dispatch：指定 ref / release_tag / 是否发布
+#
+# 需要的 Actions Secrets（沿用上游 build.yml 的命名）：
+#   ANDROID_KEYSTORE_BASE64   base64 -w0 后的 agent2api-release.jks
+#   ANDROID_KEYSTORE_PASSWORD keystore.properties 的 storePassword
+#   ANDROID_KEY_ALIAS         keyAlias（当前 agent2api）
+#   ANDROID_KEY_PASSWORD      keyPassword
+#
+# 发布说明：推 tag 前先把要发布的说明写入 `docs/releases/<tag>.md`（需用户确认过），
+# 工作流会优先用它作为 Release 正文；没有该文件时回退到 GitHub 自动生成说明。
+
+on:
+  push:
+    tags:
+      - 'v*-android.*'
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: '要构建的 Git ref（分支、tag 或 commit SHA）'
+        required: false
+        default: 'main'
+        type: string
+      release_tag:
+        description: '版本标签，用于 versionName/versionCode，例如 v3.7.6-android.20（ref 为 android tag 时可留空）'
+        required: false
+        default: ''
+        type: string
+      publish_release:
+        description: '构建完成后创建/更新 GitHub Release（push tag 时总是发布）'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - name: Resolve target ref and release tag
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_REF: ${{ inputs.ref }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+          INPUT_PUBLISH: ${{ inputs.publish_release }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            REF="${INPUT_REF:-main}"
+            TAG="${INPUT_TAG:-}"
+            if [ -z "$TAG" ] && [[ "$REF" == v*-android.* ]]; then TAG="$REF"; fi
+            PUBLISH="${INPUT_PUBLISH:-false}"
+          else
+            REF="$REF_NAME"
+            TAG="$REF_NAME"
+            PUBLISH="true"
+          fi
+          if [ -z "$TAG" ]; then
+            echo "::error::release_tag 为空：手动触发时请填写 release_tag（如 v3.7.6-android.20），或把 ref 设为 android tag"
+            exit 1
+          fi
+          TAG="v${TAG#v}"
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-android\.[0-9]+$ ]]; then
+            echo "::error::release_tag 格式应为 vX.Y.Z-android.N（实际：$TAG）"
+            exit 1
+          fi
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
+          echo "构建目标：ref=$REF  tag=$TAG  publish=$PUBLISH"
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.meta.outputs.ref }}
+          fetch-depth: 0
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: desktop-tauri/mobile/package-lock.json
+
+      - name: Setup Rust with Android target
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.90.0
+          targets: aarch64-linux-android
+
+      - name: Setup Android SDK & NDK
+        run: |
+          set -euo pipefail
+          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMGR="$(find "$SDK_DIR" -name sdkmanager -type f 2>/dev/null | head -1)"
+          if [ -z "$SDKMGR" ]; then
+            echo "::error::找不到 sdkmanager（SDK_DIR=$SDK_DIR）"
+            ls -la "$SDK_DIR" || true
+            exit 1
+          fi
+          (yes | "$SDKMGR" --licenses >/dev/null 2>&1 || true)
+          "$SDKMGR" "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "NDK_DIR=$SDK_DIR/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "$SDK_DIR/build-tools/36.0.0" >> "$GITHUB_PATH"
+          echo "$SDK_DIR/platform-tools" >> "$GITHUB_PATH"
+
+      - name: Build agent2api-server (arm64)
+        env:
+          CARGO_NET_GIT_FETCH_WITH_CLI: 'true'
+          CARGO_BUILD_JOBS: '4'
+          CARGO_INCREMENTAL: '0'
+        run: |
+          set -euo pipefail
+          TOOLBIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_aarch64_linux_android="$TOOLBIN/aarch64-linux-android24-clang"
+          export CXX_aarch64_linux_android="$TOOLBIN/aarch64-linux-android24-clang++"
+          export AR_aarch64_linux_android="$TOOLBIN/llvm-ar"
+          export TARGET_CC="$TOOLBIN/aarch64-linux-android24-clang"
+          export TARGET_CXX="$TOOLBIN/aarch64-linux-android24-clang++"
+          export TARGET_AR="$TOOLBIN/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLBIN/aarch64-linux-android24-clang"
+          cd desktop-tauri/src-tauri
+          cargo fetch --locked
+          SYS_DIR="$(find "$CARGO_HOME/registry/src" -maxdepth 2 -type d -name 'rquickjs-sys-0.14.0' | head -1)"
+          if [ -n "$SYS_DIR" ] && [ ! -f "$SYS_DIR/src/bindings/aarch64-linux-android.rs" ]; then
+            cp "$SYS_DIR/src/bindings/aarch64-unknown-linux-gnu.rs" "$SYS_DIR/src/bindings/aarch64-linux-android.rs"
+            echo "Patched rquickjs-sys Android bindings from aarch64-unknown-linux-gnu"
+          fi
+          cargo build --release --target aarch64-linux-android -p agent2api-server
+          BIN="$GITHUB_WORKSPACE/target/aarch64-linux-android/release/agent2api-server"
+          ls -lh "$BIN"
+          sha256sum "$BIN"
+
+      - name: Install mobile dependencies & fetch packaging deps
+        run: |
+          set -euo pipefail
+          cd desktop-tauri/mobile
+          npm ci --no-audit --no-fund
+          cd ../..
+          bash android-local/fetch-deps.sh
+
+      - name: Decode signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KEYSTORE_BASE64:-}" ]; then
+            echo "::error::缺少 Secret ANDROID_KEYSTORE_BASE64"
+            exit 1
+          fi
+          KS_PATH="$RUNNER_TEMP/agent2api-release.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$KS_PATH"
+          chmod 600 "$KS_PATH"
+          echo "KEYSTORE=$KS_PATH" >> "$GITHUB_ENV"
+
+      - name: Build and sign APK
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KS_PASS:-}" ] || [ -z "${KEY_ALIAS:-}" ] || [ -z "${KEY_PASS:-}" ]; then
+            echo "::error::缺少签名 Secrets（ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD）"
+            exit 1
+          fi
+          bash android-local/build-apk.sh
+          cd android-local/build
+          sha256sum Agent2API-LocalGateway-3.7.5-arm64.apk > Agent2API-LocalGateway-3.7.5-arm64.apk.sha256
+          ls -lh Agent2API-LocalGateway-3.7.5-arm64.apk*
+          cat Agent2API-LocalGateway-3.7.5-arm64.apk.sha256
+
+      - name: Verify APK version, manifest and signature
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          APK=android-local/build/Agent2API-LocalGateway-3.7.5-arm64.apk
+          apksigner verify --verbose "$APK" | head -8
+          apksigner verify --print-certs "$APK" | head -3
+          python3 - <<'PY'
+          import os, re, sys, zipfile
+          sys.path.insert(0, 'android-local/tools')
+          import axml
+
+          apk = 'android-local/build/Agent2API-LocalGateway-3.7.5-arm64.apk'
+          tag = os.environ['RELEASE_TAG'].strip()
+          m = re.match(r'^v?(\d+)\.(\d+)\.(\d+)-android\.(\d+)$', tag)
+          assert m, f'bad RELEASE_TAG: {tag}'
+          expected_name = tag.lstrip('vV')
+          expected_code = (int(m.group(1)) * 10000 + int(m.group(2)) * 100 + int(m.group(3))) * 10 + int(m.group(4))
+
+          z = zipfile.ZipFile(apk)
+          root, _, _ = axml.parse_axml(z.read('AndroidManifest.xml'))
+          def find(node, name):
+              for c in node.children:
+                  if c.kind == 'start' and c.name == name:
+                      return c
+          manifest = find(root, 'manifest')
+          vc = [a.data for a in manifest.attrs if a.name == 'versionCode']
+          vn = [a.data for a in manifest.attrs if a.name == 'versionName']
+          assert vc == [expected_code], f'versionCode {vc} != {expected_code}'
+          assert vn == [expected_name], f'versionName {vn} != {expected_name}'
+          plugins = z.read('assets/capacitor.plugins.json')
+          dex = z.read('classes2.dex')
+          assert b'BackupFilePlugin' in plugins, 'BackupFilePlugin missing from plugins.json'
+          assert b'BackupFilePlugin' in dex, 'BackupFilePlugin missing from classes2.dex'
+          assert b'WebPanelActivity' not in dex, 'unexpected WebPanelActivity in dex'
+          print(f'APK OK: versionCode={vc[0]} versionName={vn[0]}')
+          PY
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk-${{ steps.meta.outputs.tag }}
+          path: |
+            android-local/build/Agent2API-LocalGateway-3.7.5-arm64.apk
+            android-local/build/Agent2API-LocalGateway-3.7.5-arm64.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    needs: build
+    if: ${{ github.event_name == 'push' || inputs.publish_release == true }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout (for release notes)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || github.ref }}
+          fetch-depth: 1
+
+      - name: Download APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: android-apk-${{ needs.build.outputs.tag }}
+          path: dist
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          set -euo pipefail
+          NOTES="docs/releases/${TAG}.md"
+          if [ -f "$NOTES" ]; then
+            NOTES_ARGS=(--notes-file "$NOTES")
+          else
+            echo "::warning::未找到 $NOTES，回退为 GitHub 自动生成 Release 说明"
+            NOTES_ARGS=(--generate-notes)
+          fi
+          APK="$(find dist -maxdepth 1 -name '*.apk' | head -1)"
+          SHA="$(find dist -maxdepth 1 -name '*.sha256' | head -1)"
+          if [ -z "$APK" ] || [ -z "$SHA" ]; then
+            echo "::error::artifact 里缺少 APK 或 sha256"
+            ls -la dist
+            exit 1
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG 已存在，更新资产"
+            gh release upload "$TAG" "$APK" "$SHA" --clobber
+          else
+            echo "创建 Release $TAG"
+            gh release create "$TAG" "$APK" "$SHA" --title "$TAG" "${NOTES_ARGS[@]}"
+          fi
+          gh release view "$TAG" --json url,assets --jq '{url, assets: [.assets[] | {name, size, digest}]}'
