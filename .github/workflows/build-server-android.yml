@@ -64,6 +64,12 @@ jobs:
           export TARGET_AR="$TOOLBIN/llvm-ar"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLBIN/aarch64-linux-android24-clang"
           cd desktop-tauri/src-tauri
+          cargo fetch --locked
+          SYS_DIR="$(find "$CARGO_HOME/registry/src" -maxdepth 2 -type d -name 'rquickjs-sys-0.14.0' | head -1)"
+          if [ -n "$SYS_DIR" ] && [ ! -f "$SYS_DIR/src/bindings/aarch64-linux-android.rs" ]; then
+            cp "$SYS_DIR/src/bindings/aarch64-unknown-linux-gnu.rs" "$SYS_DIR/src/bindings/aarch64-linux-android.rs"
+            echo "Patched rquickjs-sys Android bindings from aarch64-unknown-linux-gnu"
+          fi
           cargo build --release --target aarch64-linux-android -p agent2api-server
           BIN="$GITHUB_WORKSPACE/target/aarch64-linux-android/release/agent2api-server"
           ls -lh "$BIN"
