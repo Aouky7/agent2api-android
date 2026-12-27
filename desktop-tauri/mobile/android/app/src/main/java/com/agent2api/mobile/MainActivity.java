@@ -19,6 +19,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ExternalUrlPlugin.class);
         registerPlugin(LocalGatewayPlugin.class);
         registerPlugin(KeepAlivePlugin.class);
+        registerPlugin(BackupFilePlugin.class);
         super.onCreate(savedInstanceState);
         ensureNotificationPermission();
         maybeStartGateway();

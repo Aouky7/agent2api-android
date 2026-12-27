@@ -18,6 +18,8 @@ import {
   TonalChip,
 } from '../ui/components'
 import { LocalGatewayRows } from './LocalGatewayRows'
+import { SearchField } from '../ui/components'
+import { SETTINGS_CATEGORIES, SETTINGS_SEARCH_INDEX, getSettingsCategory } from './settings-center/catalog'
 
 /**
  * 设置页信息架构（Quiet Precision：功能逐行罗列、按用途域聚类排序）：
@@ -81,6 +83,7 @@ export function SettingsView() {
   const [storage, setStorage] = useState<StorageSummary | null>(null)
   const [compacting, setCompacting] = useState(false)
   const [probing, setProbing] = useState(false)
+  const [settingsQuery, setSettingsQuery] = useState('')
 
   useEffect(() => {
     if (!session) return
@@ -421,84 +424,57 @@ export function SettingsView() {
       </ListGroup>
 
 
-      <SectionHeader
-        title={t('设置')}
-        trailing={<span style={{ fontSize: 11.5, color: 'var(--fc-text-tertiary)' }}>{t('Web 设置原生移植')}</span>}
-      />
-      <ListGroup>
-        <ListItem
-          icon='edit'
-          iconTone='violet'
-          title='系统提示词规则'
-          subtitle='默认兜底提示词，以及按提供商、客户端、模型命中条件的追加/替换规则'
-          chevron
-          onClick={() => store.openSheet({ kind: 'ws-prompt-rules' })}
-        />
-        <ListItem
-          icon='globe'
-          iconTone='blue'
-          title='网页工具调用'
-          subtitle='为网页模型启用工具模拟，查看声明支持该能力的插件与模型'
-          chevron
-          onClick={() => store.openSheet({ kind: 'ws-web-tools' })}
-        />
-        <ListItem
-          icon='cube'
-          iconTone='violet'
-          title='会话图片压缩'
-          subtitle='出站图片长边上限、JPEG 重编码质量与触发体积阈值'
-          chevron
-          onClick={() => store.openSheet({ kind: 'ws-image-compress' })}
-        />
-        <ListItem
-          icon='clock'
-          iconTone='amber'
-          title='排队等待'
-          subtitle='上游繁忙时网关代为排队的最多次数与每次等待秒数'
-          chevron
-          onClick={() => store.openSheet({ kind: 'ws-queue' })}
-        />
-        <ListItem
-          icon='activity'
-          iconTone='green'
-          title='流式心跳保活'
-          subtitle='流式响应空闲时的心跳开关与发送间隔，防中间链路断流'
-          chevron
-          onClick={() => store.openSheet({ kind: 'ws-stream-keepalive' })}
-        />
-        <ListItem
-          icon='link'
-          iconTone='blue'
-          title='客户端识别规则'
-          subtitle='来源声明开关、自定义请求头匹配规则与客户端分类管理'
-          chevron
-          onClick={() => store.openSheet({ kind: 'ws-client-id' })}
-        />
-        <ListItem
-          icon='database'
-          iconTone='amber'
-          title='数据保留与日志记录'
-          subtitle='逐条请求日志开关，以及事件、请求与聚合数据的保留上限'
-          chevron
-          onClick={() => store.openSheet({ kind: 'ws-retention' })}
-        />
-        <ListItem
-          icon='shield'
-          iconTone='green'
-          title='登录保护与 IP 黑名单'
-          subtitle='防爆破失败阈值、递增封禁、封禁范围与 IP 手动封禁/解封'
-          chevron
-          onClick={() => store.openSheet({ kind: 'ws-ip-blacklist' })}
-        />
-        <ListItem
-          icon='accounts'
-          iconTone='blue'
-          title='修改管理员用户名'
-          subtitle='更新网页管理面板的登录账号名（需验证当前密码）'
-          chevron
-          onClick={() => store.openSheet({ kind: 'ws-username' })}
-        />
-      </ListGroup>
+      <SectionHeader title={t('设置')} trailing={<span style={{ fontSize: 11.5, color: 'var(--fc-text-tertiary)' }}>{t('原生设置中心')}</span>} />
+      <SearchField value={settingsQuery} onChange={setSettingsQuery} placeholder={t('搜索设置…')} />
+      {settingsQuery.trim() ? (
+        (() => {
+          const q = settingsQuery.trim().toLowerCase()
+          const matches = SETTINGS_SEARCH_INDEX.filter(item => {
+            const catLabel = getSettingsCategory(item.categoryId).label
+            return `${item.title} ${item.keywords} ${catLabel}`.toLowerCase().includes(q)
+          })
+          if (!matches.length) {
+            return (
+              <div style={{ padding: '10px 4px', fontSize: 12.5, color: 'var(--fc-text-secondary)' }}>
+                没有找到与「{settingsQuery.trim()}」匹配的原生设置
+              </div>
+            )
+          }
+          return (
+            <ListGroup>
+              {matches.slice(0, 40).map(item => {
+                const cat = getSettingsCategory(item.categoryId)
+                return (
+                  <ListItem
+                    key={`${item.categoryId}:${item.page || item.title}`}
+                    icon={cat.icon}
+                    iconTone={cat.iconTone}
+                    title={t(item.title)}
+                    subtitle={t(cat.label)}
+                    chevron
+                    onClick={() =>
+                      store.openSheet({ kind: 'settings-center', category: item.categoryId, page: item.page })
+                    }
+                  />
+                )
+              })}
+            </ListGroup>
+          )
+        })()
+      ) : (
+        <ListGroup>
+          {SETTINGS_CATEGORIES.map(cat => (
+            <ListItem
+              key={cat.id}
+              icon={cat.icon}
+              iconTone={cat.iconTone}
+              title={t(cat.label)}
+              chevron
+              onClick={() => store.openSheet({ kind: 'settings-center', category: cat.id })}
+            />
+          ))}
+        </ListGroup>
+      )}
 
       <div className='fc-settings-footer'>
         {`Agent2API${localGateway ? ' 本地网关' : ''} · v${APP_VERSION}`}

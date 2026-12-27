@@ -30,7 +30,7 @@ function formatRemaining(seconds?: number | null): string {
 
 /* ─── 登录保护与 IP 黑名单 ───────────────────────────── */
 
-export function IpBlacklistSheet({ onClose }: { onClose: () => void }) {
+export function IpBlacklistSheet({ onClose, embedded = false }: { onClose: () => void; embedded?: boolean }) {
   const { data, setData, loading, error, reload } = useSheetData<IpBlacklistSnapshot>(fetchIpBlacklist)
   const [busy, setBusy] = useState(false)
   const [maxIn, setMaxIn] = useState<string | null>(null)
@@ -120,6 +120,7 @@ export function IpBlacklistSheet({ onClose }: { onClose: () => void }) {
 
   return (
     <SheetShell
+      embedded={embedded}
       title='登录保护与 IP 黑名单'
       onClose={onClose}
       footer={<SheetFooterButton busy={busy} disabled={!data} onClick={() => void saveNumbers()} label='保存失败阈值与封禁时长' />}
@@ -290,7 +291,7 @@ export function IpBlacklistSheet({ onClose }: { onClose: () => void }) {
 
 /* ─── 修改管理员用户名 ───────────────────────────────── */
 
-export function UsernameSheet({ onClose }: { onClose: () => void }) {
+export function UsernameSheet({ onClose, embedded = false }: { onClose: () => void; embedded?: boolean }) {
   const { session } = useStore()
   const currentName = (session as { username?: string } | null)?.username || ''
   const [name, setName] = useState(currentName)
@@ -325,6 +326,7 @@ export function UsernameSheet({ onClose }: { onClose: () => void }) {
 
   return (
     <SheetShell
+      embedded={embedded}
       title='修改管理员用户名'
       onClose={onClose}
       footer={<SheetFooterButton busy={busy} onClick={() => void submit()} label='确认修改用户名' />}

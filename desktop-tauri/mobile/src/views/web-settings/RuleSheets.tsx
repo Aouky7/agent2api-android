@@ -63,7 +63,7 @@ const iconBtnStyle = { width: 30, minWidth: 30, height: 30, padding: 0 } as cons
 
 /* ─── 系统提示词规则 ─────────────────────────────────── */
 
-export function PromptRulesSheet({ onClose }: { onClose: () => void }) {
+export function PromptRulesSheet({ onClose, embedded = false }: { onClose: () => void; embedded?: boolean }) {
   const [view, setView] = useState<PromptView | null>(null)
   const [config, setConfig] = useState<PromptConfig | null>(null)
   const [loading, setLoading] = useState(true)
@@ -164,6 +164,7 @@ export function PromptRulesSheet({ onClose }: { onClose: () => void }) {
 
   return (
     <SheetShell
+      embedded={embedded}
       title='系统提示词规则'
       onClose={onClose}
       footer={
@@ -533,7 +534,7 @@ const MATCH_TYPE_LABELS: Record<ClientRule['matchType'], string> = {
   exact: '完全相同',
 }
 
-export function ClientIdentificationSheet({ onClose }: { onClose: () => void }) {
+export function ClientIdentificationSheet({ onClose, embedded = false }: { onClose: () => void; embedded?: boolean }) {
   const [view, setView] = useState<ClientIdentificationView | null>(null)
   const [config, setConfig] = useState<ClientSettings | null>(null)
   const [loading, setLoading] = useState(true)
@@ -629,6 +630,7 @@ export function ClientIdentificationSheet({ onClose }: { onClose: () => void }) 
 
   return (
     <SheetShell
+      embedded={embedded}
       title='客户端识别规则'
       onClose={onClose}
       footer={

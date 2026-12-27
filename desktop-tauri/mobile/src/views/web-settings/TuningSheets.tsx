@@ -33,7 +33,7 @@ function loadErrorMessage(e: unknown): string {
 
 /* ─── 1. 排队等待 ─────────────────────────────────────── */
 
-export function QueueSheet({ onClose }: { onClose: () => void }) {
+export function QueueSheet({ onClose, embedded = false }: { onClose: () => void; embedded?: boolean }) {
   const { data, setData, loading, error, reload } = useSheetData(fetchQueue)
   const [inputs, setInputs] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
@@ -70,6 +70,7 @@ export function QueueSheet({ onClose }: { onClose: () => void }) {
 
   return (
     <SheetShell
+      embedded={embedded}
       title='排队等待'
       onClose={onClose}
       footer={<SheetFooterButton busy={busy} disabled={!data} onClick={() => void handleSave()} label='保存排队设置' />}
@@ -106,7 +107,7 @@ export function QueueSheet({ onClose }: { onClose: () => void }) {
 
 /* ─── 2. 流式心跳保活 ─────────────────────────────────── */
 
-export function StreamKeepaliveSheet({ onClose }: { onClose: () => void }) {
+export function StreamKeepaliveSheet({ onClose, embedded = false }: { onClose: () => void; embedded?: boolean }) {
   const { data, setData, loading, error, reload } = useSheetData<StreamKeepaliveData>(fetchStreamKeepalive)
   const [secondsInput, setSecondsInput] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -150,6 +151,7 @@ export function StreamKeepaliveSheet({ onClose }: { onClose: () => void }) {
 
   return (
     <SheetShell
+      embedded={embedded}
       title='流式心跳保活'
       onClose={onClose}
       footer={
@@ -194,7 +196,7 @@ export function StreamKeepaliveSheet({ onClose }: { onClose: () => void }) {
 
 /* ─── 3. 会话图片压缩 ─────────────────────────────────── */
 
-export function ImageCompressSheet({ onClose }: { onClose: () => void }) {
+export function ImageCompressSheet({ onClose, embedded = false }: { onClose: () => void; embedded?: boolean }) {
   const { data, setData, loading, error, reload } = useSheetData(fetchImageCompress)
   const [inputs, setInputs] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
@@ -242,6 +244,7 @@ export function ImageCompressSheet({ onClose }: { onClose: () => void }) {
 
   return (
     <SheetShell
+      embedded={embedded}
       title='会话图片压缩'
       onClose={onClose}
       footer={<SheetFooterButton busy={busy} disabled={!data} onClick={() => void handleSave()} label='保存压缩参数' />}
@@ -288,7 +291,7 @@ export function ImageCompressSheet({ onClose }: { onClose: () => void }) {
 
 /* ─── 4. 网页工具调用 ─────────────────────────────────── */
 
-export function WebToolsSheet({ onClose }: { onClose: () => void }) {
+export function WebToolsSheet({ onClose, embedded = false }: { onClose: () => void; embedded?: boolean }) {
   const { data, setData, loading, error, reload } = useSheetData<WebToolSettings>(fetchWebTools)
   const [busy, setBusy] = useState(false)
 
@@ -309,7 +312,7 @@ export function WebToolsSheet({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <SheetShell title='网页工具调用' onClose={onClose}>
+    <SheetShell title='网页工具调用' onClose={onClose} embedded={embedded}>
       {data ? (
         <>
           <ListGroup>
@@ -353,7 +356,7 @@ export function WebToolsSheet({ onClose }: { onClose: () => void }) {
 
 /* ─── 5. 数据保留与日志记录 ───────────────────────────── */
 
-export function RetentionSheet({ onClose }: { onClose: () => void }) {
+export function RetentionSheet({ onClose, embedded = false }: { onClose: () => void; embedded?: boolean }) {
   const { data, setData, loading, error, reload } = useSheetData(fetchRetention)
   const [inputs, setInputs] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
@@ -420,6 +423,7 @@ export function RetentionSheet({ onClose }: { onClose: () => void }) {
 
   return (
     <SheetShell
+      embedded={embedded}
       title='数据保留与日志记录'
       onClose={onClose}
       footer={

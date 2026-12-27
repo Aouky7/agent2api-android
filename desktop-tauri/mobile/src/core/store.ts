@@ -76,16 +76,8 @@ export type SheetState =
   | { kind: 'background-run' }
   | { kind: 'gateway' }
   | { kind: 'appearance'; focus?: 'theme' | 'language' | 'units' }
+  | { kind: 'settings-center'; category: string; page?: string }
   | { kind: 'all-features' }
-  | { kind: 'ws-queue' }
-  | { kind: 'ws-stream-keepalive' }
-  | { kind: 'ws-image-compress' }
-  | { kind: 'ws-web-tools' }
-  | { kind: 'ws-prompt-rules' }
-  | { kind: 'ws-client-id' }
-  | { kind: 'ws-retention' }
-  | { kind: 'ws-ip-blacklist' }
-  | { kind: 'ws-username' }
   | { kind: 'app-update' }
   | null
 

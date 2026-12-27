@@ -144,13 +144,23 @@ export function SheetShell({
   title,
   onClose,
   footer,
+  embedded = false,
   children,
 }: {
   title: string
   onClose: () => void
   footer?: ReactNode
+  embedded?: boolean
   children: ReactNode
 }) {
+  if (embedded) {
+    return (
+      <>
+        {children}
+        {footer ? <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>{footer}</div> : null}
+      </>
+    )
+  }
   return (
     <BottomSheet open title={title} onClose={onClose} footer={footer}>
       {children}
