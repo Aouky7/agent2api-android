@@ -1,5 +1,13 @@
 import { apiCall } from './client'
 import type { TaskPlugin, TaskPluginsPayload } from '../../../ui-shared/task-plugins-types'
+import type {
+  ScriptOperation,
+  ScriptPackage,
+  ScriptPluginsState,
+  ScriptRecommendation,
+  ScriptUpdate,
+  ScriptUpdatesState,
+} from '../../../ui-shared/plugins'
 
 /* ─── 插件系统（与 Web 管理面板同一套 /api/plugins* 接口） ─────────── */
 
@@ -110,6 +118,7 @@ export type PluginStoreItem = {
   requireSigned?: boolean
   downloads?: number | null
   stars?: number | null
+  publishedAt?: string | null
   platforms?: Array<{ target?: string; size?: number; url?: string; current?: boolean }>
   error?: boolean
   reason?: string | null
@@ -153,12 +162,17 @@ export type PluginsInstalledPayload = {
     agent2apiTotal?: number
     agent2apiOfficial?: number
     agent2apiCommunity?: number
+    magpieTotal?: number
+    magpieOfficial?: number
+    magpieRecommended?: number
+    magpieCommunity?: number
     customTotal?: number
   }
   unpublishedStoreCount?: number
   taskUpdateCount?: number
   collectorUpdateCount?: number
   operations?: PluginOperation[]
+  scripts?: ScriptPluginsState
   capacity?: { limit?: number; used?: number; [key: string]: unknown }
 }
 
@@ -174,7 +188,17 @@ export type PluginsStorePayload = {
     plugins?: PluginStoreItem[]
   } | null
   customSources?: PluginSourceState[]
-  scripts?: unknown
+  scripts?: {
+    recommendations?: ScriptRecommendation[]
+    catalog?: {
+      checking?: boolean
+      marketCheckedAt?: number
+      marketError?: string | null
+      githubError?: string | null
+      marketRetryAt?: number
+      githubRetryAt?: number
+    } | null
+  }
 }
 
 export type PluginStartupSnapshot = {
@@ -431,6 +455,53 @@ export function confirmThirdParty(token: string, sha256: string): Promise<ThirdP
     body: { token, sha256 },
   })
 }
+
+/* ─── Magpie 脚本插件 ────────────────────────────────────── */
+
+export type ScriptInstallInput = {
+  id?: string
+  name: string
+  source: string
+  version?: string
+}
+
+/** 安装 / 更新 Magpie 脚本插件（与 Web 面板同一接口）。 */
+export function installScriptPlugin(input: ScriptInstallInput): Promise<{ operation?: ScriptOperation }> {
+  return apiCall<{ operation?: ScriptOperation }>('/api/plugins/scripts/install', {
+    method: 'POST',
+    body: {
+      id: input.id,
+      name: input.name,
+      source: input.source,
+      version: input.version || '',
+      trusted: true,
+      checkinAllowed: true,
+    },
+  })
+}
+
+/** 启停 / 重载 / 卸载 / 单个提供商启停。 */
+export function changeScriptPlugin(input: {
+  id: string
+  action: 'enable' | 'reload' | 'remove' | 'provider'
+  enabled?: boolean
+  provider?: string
+}): Promise<{ operation?: ScriptOperation }> {
+  return apiCall<{ operation?: ScriptOperation }>('/api/plugins/scripts/change', {
+    method: 'POST',
+    body: input,
+  })
+}
+
+export function checkScriptUpdates(signal?: AbortSignal): Promise<ScriptUpdatesState> {
+  return apiCall<ScriptUpdatesState>('/api/plugins/scripts/check', { signal })
+}
+
+export function refreshScriptCatalog(): Promise<unknown> {
+  return apiCall('/api/plugins/scripts/catalog/refresh', { method: 'POST', body: {} })
+}
+
+export type { ScriptOperation, ScriptPackage, ScriptPluginsState, ScriptRecommendation, ScriptUpdate, ScriptUpdatesState }
 
 /* ─── 定时任务插件 ────────────────────────────────────────── */
 

@@ -943,6 +943,7 @@ export function storeSourceText(item: StoreItemDetail): string {
   if (kind === 'custom_source') {
     return item.sourceName ? t('自定义源 · {name}', { name: item.sourceName }) : t('自定义源')
   }
+  if (kind === 'magpie' || kind.startsWith('magpie_')) return item.sourceName || t('Magpie')
   return t('官方')
 }
 

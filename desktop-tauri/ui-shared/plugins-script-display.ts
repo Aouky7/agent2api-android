@@ -1,7 +1,7 @@
 import type { ScriptPackage, ScriptPluginsState, ScriptRecommendation, ScriptUpdate } from './plugins'
-import type { PluginTranslate } from './plugins-store'
-
 import { scriptPublisher, type ScriptPublisherInfo } from './plugins-filters'
+
+type PluginTranslate = (key: string, params?: Record<string, string | number>) => string
 
 export function scriptSourceLabel(item: ScriptPublisherInfo, t: PluginTranslate, compact = false): string {
   switch (scriptPublisher(item)) {

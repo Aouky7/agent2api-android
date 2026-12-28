@@ -1,5 +1,23 @@
 /* ─── 插件管理（App 插件页） ─────────────────────────────── */
 
+.fc-plugin-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.fc-plugin-toolbar-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.fc-plugin-load-more {
+  width: 100%;
+}
+
 .fc-plugin-status {
   display: flex;
   align-items: center;
