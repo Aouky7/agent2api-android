@@ -183,8 +183,8 @@ MainActivity（官方 dex）
 
 ```bash
 cd android-local
-RELEASE_TAG=v3.7.7-android.22 ./build-apk.sh
-# 产物：android-local/build/Agent2API-LocalGateway-3.7.7-android.22-arm64.apk (+ .sha256)
+RELEASE_TAG=v3.7.7-android.23 ./build-apk.sh
+# 产物：android-local/build/Agent2API-LocalGateway-3.7.7-android.23-arm64.apk (+ .sha256)
 ```
 
 本地离线打包默认**不含 Bun 运行时**；需要脚本插件时先下载官方
@@ -501,3 +501,9 @@ App「模型」页从简单列表整体重做，与 Web「模型管理」功能�
 - **统一目录行与计数**：`src/views/plugins/catalog-rows.ts` 合并 WASM、Magpie 脚本、定时任务、用量采集的已安装与商店条目；来源计数分为 Agent2API 官方/社区、Magpie 官方/推荐/社区、自定义源。
 - **搜索/筛选/排序**：支持关键字搜索、类型/来源/分级/安装状态筛选和五种排序；筛选弹窗在 `PluginFilterSheet.tsx`，脚本详情与确认弹窗在 `ScriptSheets.tsx`；列表按 60 条分批加载。
 - **版本**：`versionName = 3.7.7-android.22`，`versionCode = 307092`；本版只改手机端界面与接口调用，Rust 服务端未变。
+
+## 插件目录刷新修正（v3.7.7-android.23 起）
+
+- **全量刷新**：App「刷新商店」改调 `/api/plugins/release`，一次强制刷新 Agent2API 官方/社区、自定义源与 Magpie 目录。
+- **自动重读**：插件页保持打开时每 2 分钟、以及页面回到前台时重读服务端缓存目录；插件数量随目录增减自动更新。
+- **版本**：`versionName = 3.7.7-android.23`，`versionCode = 307093`；服务端未变。
