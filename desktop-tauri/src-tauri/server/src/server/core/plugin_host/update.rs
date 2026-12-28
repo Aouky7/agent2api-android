@@ -509,14 +509,25 @@ pub async fn download(
         name.split_once(version_marker.as_str())
             .map(|(id, _)| id.to_string())
     });
-    let response = website::request(&asset.url, &headers, None).await.map_err(|error| error.message)?;
-    if response.status().as_u16() != 200 {
-        return Err(format!("下载插件包失败：官网返回 HTTP {}", response.status().as_u16()));
-    }
-    let buffer = read_download(response, asset, &mut progress).await?;
+    // 官网边缘节点偶发整体 403（Cloudflare 1034）时，CDN 上同摘要的包仍可用；
+    // 仅在官网请求失败或非 200 时回退，包内容仍按同一 SHA-256 与签名校验。
+    let (buffer, source) = match fetch_pack(&asset.url, &headers, "官网").await {
+        Ok(response) => (read_download(response, asset, &mut progress).await?, "官网"),
+        Err(primary_error) => {
+            let Some(mirror) = website::cdn_mirror_for_plugin_url(&asset.url, asset.sha256.as_deref())
+                .filter(|url| website::plugin_download_url(url))
+            else {
+                return Err(format!("下载插件包失败：{primary_error}"));
+            };
+            let response = fetch_pack(&mirror, &headers, "CDN 镜像")
+                .await
+                .map_err(|error| format!("下载插件包失败：{primary_error}；CDN 镜像失败：{error}"))?;
+            (read_download(response, asset, &mut progress).await?, "CDN 镜像")
+        }
+    };
     if let Some(expected) = asset.sha256.as_ref() {
         if super::install::sha256_hex(&buffer) != *expected {
-            return Err("官网下载的插件包 SHA-256 不一致，已拒绝使用".to_string());
+            return Err(format!("{source}下载的插件包 SHA-256 不一致，已拒绝使用"));
         }
     }
     let verify = buffer.clone();
@@ -528,6 +539,18 @@ pub async fn download(
     .map_err(|error| error.to_string())?
     .map_err(format_download_prepare_error)?;
     Ok(buffer)
+}
+
+async fn fetch_pack(
+    url: &str,
+    headers: &[(String, String)],
+    source: &str,
+) -> Result<reqwest::Response, String> {
+    let response = website::request(url, headers, None).await.map_err(|error| error.message)?;
+    if response.status().as_u16() != 200 {
+        return Err(format!("{source}返回 HTTP {}", response.status().as_u16()));
+    }
+    Ok(response)
 }
 
 fn format_download_prepare_error(error: super::packages::PrepareFailure) -> String {

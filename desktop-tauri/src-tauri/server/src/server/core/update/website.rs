@@ -113,6 +113,24 @@ pub fn plugin_download_url(value: &str) -> bool {
     })
 }
 
+/// 官网插件下载地址不可用（例如边缘节点返回 403）时，用已知 SHA-256 拼出 CDN 镜像地址。
+/// 只接受官网 `/downloads/plugins/{id}/{tag}/{name}` 形式，摘要缺失或格式不对时不给镜像。
+pub fn cdn_mirror_for_plugin_url(value: &str, sha256: Option<&str>) -> Option<String> {
+    let digest = sha256.filter(|digest| is_sha256_hex(digest))?.to_ascii_lowercase();
+    let url = url::Url::parse(value).ok()?;
+    if url.origin().ascii_serialization() != ORIGIN || url.query().is_some() {
+        return None;
+    }
+    let segments = decoded_segments(&url)?;
+    let ["downloads", "plugins", id, tag, name] = segments.as_slice() else {
+        return None;
+    };
+    if id.is_empty() || tag.is_empty() || name.is_empty() {
+        return None;
+    }
+    Some(format!("{CDN_ORIGIN}/agent2api/plugins/{id}/{tag}/{digest}/{name}"))
+}
+
 pub fn community_wasm_download_url(value: &str) -> bool {
     trusted_url(value) && url::Url::parse(value).is_ok_and(|url| {
         url.origin().ascii_serialization() == ORIGIN
@@ -357,6 +375,46 @@ mod tests {
         assert!(!plugin_download_url(
             "https://example.com/downloads/plugins/demo/v1/demo.zip"
         ));
+    }
+
+    #[test]
+    fn cdn_mirror_for_plugin_url_uses_digest_and_rejects_incomplete_inputs() {
+        let digest = "c753ffe6b639eb6c54a42cd60afbc70480c686a04c7813e2937d2c9b902f3285";
+        let official = "https://agent2api.dev/downloads/plugins/agent2api-wasm-trae/wasm-trae-v0.1.12/agent2api-wasm-trae-0.1.12-wasm32-unknown-unknown.zip";
+        let mirror = cdn_mirror_for_plugin_url(official, Some(digest)).expect("应生成 CDN 镜像");
+        assert_eq!(
+            mirror,
+            format!("https://cdn.agent2api.dev/agent2api/plugins/agent2api-wasm-trae/wasm-trae-v0.1.12/{digest}/agent2api-wasm-trae-0.1.12-wasm32-unknown-unknown.zip")
+        );
+        assert!(plugin_download_url(&mirror));
+        // 摘要大小写不敏感，统一输出小写。
+        assert_eq!(
+            cdn_mirror_for_plugin_url(official, Some(&digest.to_ascii_uppercase())),
+            Some(mirror.clone())
+        );
+        assert!(cdn_mirror_for_plugin_url(official, None).is_none());
+        assert!(cdn_mirror_for_plugin_url(official, Some("not-a-digest")).is_none());
+        // 非官网地址、带查询参数、路径段数不对都不生成镜像。
+        assert!(cdn_mirror_for_plugin_url(
+            &mirror,
+            Some(digest)
+        )
+        .is_none());
+        assert!(cdn_mirror_for_plugin_url(
+            "https://agent2api.dev/downloads/plugins/demo/v1/demo.zip?foo=1",
+            Some(digest)
+        )
+        .is_none());
+        assert!(cdn_mirror_for_plugin_url(
+            "https://agent2api.dev/downloads/plugins/demo/demo.zip",
+            Some(digest)
+        )
+        .is_none());
+        assert!(cdn_mirror_for_plugin_url(
+            "https://example.com/downloads/plugins/demo/v1/demo.zip",
+            Some(digest)
+        )
+        .is_none());
     }
 
     #[test]
