@@ -59,7 +59,7 @@ const NAV_TABS_KEY = 'agent2api.mobile.navTabs'
 export type SheetState =
   | { kind: 'servers' }
   | { kind: 'add-account'; defaultProvider?: string }
-  | { kind: 'account-detail'; account: Account }
+  | { kind: 'account-detail'; account: Account; initialQuotaTab?: 'windows' | 'models' }
   | { kind: 'model-test'; model: ManageModel; initialMode?: 'connectivity' | 'fingerprint'; initialAccountId?: string; taskId?: string }
   | { kind: 'batch-test'; taskId?: string; models?: ManageModel[]; mode?: 'connectivity' | 'fingerprint' }
   | { kind: 'model-mappings' }

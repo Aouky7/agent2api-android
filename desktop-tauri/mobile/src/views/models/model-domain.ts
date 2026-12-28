@@ -571,9 +571,10 @@ export function isNonChatModel(model: ManageModel): boolean {
     || model.kind === 'decision'
     || model.supports_decisions === true
     || model.kind === 'speech'
+    || model.kind === 'transcription'
   ) return true
   const proto = String(model.effectiveProtocol || model.protocol || '').toLowerCase()
-  return ['images', 'images_edits', 'images_generations', 'embeddings', 'rerank', 'decisions', 'systemone', 'tts', 'gemini_tts'].includes(proto)
+  return ['images', 'images_edits', 'images_generations', 'embeddings', 'rerank', 'decisions', 'systemone', 'tts', 'gemini_tts', 'transcription'].includes(proto)
 }
 
 export function protocolShortLabel(model: ManageModel): string {
@@ -591,11 +592,14 @@ export function protocolShortLabel(model: ManageModel): string {
     case 'systemone': return 'System One'
     case 'tts':
     case 'gemini_tts': return '语音'
+    case 'transcription': return '转写'
     default:
       if (model.kind === 'image') return '生图'
       if (model.kind === 'embedding') return '嵌入'
       if (model.kind === 'rerank') return '重排'
       if (model.kind === 'decision') return '决策'
+      if (model.kind === 'speech') return '语音'
+      if (model.kind === 'transcription') return '转写'
       return 'Chat'
   }
 }

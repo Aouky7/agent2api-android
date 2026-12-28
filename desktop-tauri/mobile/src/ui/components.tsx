@@ -66,6 +66,7 @@ export function TonalIconButton({
   label,
   primary = false,
   disabled = false,
+  spinning = false,
   onClick,
   title,
 }: {
@@ -73,6 +74,7 @@ export function TonalIconButton({
   label?: string
   primary?: boolean
   disabled?: boolean
+  spinning?: boolean
   onClick?: () => void
   title?: string
 }) {
@@ -84,7 +86,7 @@ export function TonalIconButton({
       onClick={onClick}
       title={title || label}
     >
-      <GlyphIcon name={icon} size={18} />
+      <GlyphIcon name={icon} size={18} className={spinning ? 'fc-spin' : undefined} />
       {label ? <span>{label}</span> : null}
     </button>
   )

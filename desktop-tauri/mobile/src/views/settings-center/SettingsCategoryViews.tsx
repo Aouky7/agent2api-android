@@ -558,7 +558,7 @@ function DataOverview({ setPage }: { setPage: (p: string) => void }) {
 }
 
 function NavigationOverview({ goBack }: { goBack: () => void }) {
-  const { navTabs } = useStore()
+  const { navTabs, packaged } = useStore()
   return (
     <ListGroup>
       {FEATURE_TAB_ORDER.map(id => {
@@ -590,6 +590,28 @@ function NavigationOverview({ goBack }: { goBack: () => void }) {
         chevron
         onClick={() => store.openSheet({ kind: 'nav-customizer' })}
       />
+      {!packaged ? (
+        <ListItem
+          icon='monitor'
+          title={t('切换到桌面版网页')}
+          subtitle={t('在电脑版完整管理界面中打开当前网关')}
+          chevron
+          onClick={() => {
+            const w = window.innerWidth || document.documentElement.clientWidth || 0
+            const h = window.innerHeight || document.documentElement.clientHeight || 0
+            const coarse = Boolean(window.matchMedia?.('(pointer: coarse)').matches)
+            const narrowNow = (w > 0 && w <= 767) || (coarse && h > 0 && h <= 500)
+            try { sessionStorage.removeItem('agent2api.autoMobile') } catch { /* ignore */ }
+            if (narrowNow) {
+              try { localStorage.setItem('agent2api.uiView', 'desktop') } catch { /* ignore */ }
+              window.location.href = '/?view=desktop'
+            } else {
+              try { localStorage.removeItem('agent2api.uiView') } catch { /* ignore */ }
+              window.location.href = '/'
+            }
+          }}
+        />
+      ) : null}
     </ListGroup>
   )
 }

@@ -56,7 +56,13 @@ function ActiveSheetHost() {
     case 'add-account':
       return <AddAccountSheet defaultProvider={sheet.defaultProvider} onClose={close} />
     case 'account-detail':
-      return <AccountDetailSheet account={sheet.account} onClose={close} />
+      return (
+        <AccountDetailSheet
+          account={sheet.account}
+          initialQuotaTab={sheet.initialQuotaTab}
+          onClose={close}
+        />
+      )
     case 'model-test':
       return (
         <ModelTestSheet
