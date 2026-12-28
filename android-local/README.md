@@ -463,3 +463,10 @@ App「模型」页从简单列表整体重做，与 Web「模型管理」功能�
 - **空档与孤立点处理**：某小时桶内无请求时折线断开（不当作 0% 失败也不虚报 100%）；只有一个小时有数据的孤立点绘制实心圆点；点按图表任意位置切换时段读数卡，查看该小时内各模型精确成功率与 `成功/完成` 次数。
 - **统计口径与性能**：调用现成 `GET /api/stats/requests`（`view=list&summary=none&productionOnly=1&completedOnly=1`，排除模型页测试请求与在途请求，成功判定与后端 `200≤status<300 且 error IS NULL` 一致），按 500 条/页轻量分页拉取（默认上限 6000 条；高流量网关下选择具体供应商时按 `provider=` 服务端筛选单独精准拉全）。每 60 秒在页面可见时自动静默刷新，并跟随总览右上角刷新按钮与「来源」筛选联动。无请求时段/供应商有明确空态，不修改后端代码。
 - **版本与后端二进制**：`versionName = 3.7.6-android.14`，`versionCode = 307074`；纯前端改动，服务端 `.so` 与 `android.12/.13` 云端交叉编译产物逐字节一致，签名密钥不变。
+
+## 上游 3.7.7 跟进（v3.7.7-android.20 起）
+
+- **基线升级**：合并上游 `v3.7.7`（语音转写 `POST /v1/audio/transcriptions`、全局 IP 白名单、插件主程序版本兼容预检、WorkBuddy 单账号换号容错、并行选路与用量快照减负、分端口工具运行时端点保留原始 Host 等）。
+- **冲突取舍**：本分支已把手机端模型页/设置页重构成 `ModelCard` 与设置中心目录，所以上游那两处改动下沉到对应组件——`model-domain.ts` 增加 `transcription` 协议与非对话判定（卡片显示「语音」「转写」），`SettingsCategoryViews.tsx` 在「自定义底部导航栏」后补「切换到桌面版网页」（`packaged` 环境不显示）；`api.ts` / `store.ts` / `icons.tsx` / `main.tsx` 合并上游额度查询、账号详情额度分页、`gauge`/`monitor` 图标与 `quota.css`。
+- **产物同源**：`desktop-tauri/ui/m/**`、`ui/sw.js` 不做手工合并，按 mobile 源码 `npm run build` 重建；`ui/i18n/**` 由 `node desktop-tauri/i18n/build.mjs` 重建。上游新增文案的 en / ja / ko / pt-BR 译文已补入 `i18n-src`。
+- **版本与二进制**：`versionName = 3.7.7-android.20`，`versionCode = 307090`；上游改了 Rust 服务端，APK 内的网关二进制由 GitHub Actions 重新交叉编译，签名密钥不变。

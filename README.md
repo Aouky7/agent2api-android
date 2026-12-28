@@ -57,7 +57,7 @@ APK 里同时包含三样东西：
 
 ## 🚀 快速开始
 
-1. **下载安装**：到 [Releases](https://github.com/Aouky7/agent2api-android/releases/latest) 下载最新 APK（当前为 `v3.7.6-android.19`，仅 `arm64-v8a`），安装时允许“安装未知来源应用”。
+1. **下载安装**：到 [Releases](https://github.com/Aouky7/agent2api-android/releases/latest) 下载最新 APK（当前为 `v3.7.7-android.20`，仅 `arm64-v8a`），安装时允许“安装未知来源应用”。
 2. **首次打开**：允许通知权限 → 等待「本机网关」自动启动 → 按提示「首次创建管理员账号」设置用户名和密码（本机网关、Web 管理面板共用这套管理员）。
 3. **添加上游账号**：在「账号」页面登录或添加自己的账号 / API Key；在「模型」页面确认模型已启用（需要别名/路由就继续配置）。
 4. **创建网关 Key**：到「Key」页面创建或查看一把 Key。默认没有配置 Key 时，模型请求会被拒绝。
@@ -87,7 +87,7 @@ APK 里同时包含三样东西：
 
 ## 🧪 公测与反馈
 
-**正在招募第一批测试者！** 当前公测版本：**[v3.7.6-android.19](https://github.com/Aouky7/agent2api-android/releases/latest)**。
+**正在招募第一批测试者！** 当前公测版本：**[v3.7.7-android.20](https://github.com/Aouky7/agent2api-android/releases/latest)**。
 
 - 🐞 遇到问题或有建议：请用 [Android 反馈模板](https://github.com/Aouky7/agent2api-android/issues/new?template=android_feedback.yml) 提 Issue；
 - 📋 测试清单与必填信息见 [docs/android/TESTING.md](./docs/android/TESTING.md)；

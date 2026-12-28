@@ -20,7 +20,7 @@ body:
     attributes:
       label: App 版本
       description: 设置 → 关于与更新 或安装包文件名里的版本
-      placeholder: v3.7.6-android.19
+      placeholder: v3.7.7-android.20
     validations:
       required: true
 
