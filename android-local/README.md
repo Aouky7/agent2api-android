@@ -183,8 +183,8 @@ MainActivity（官方 dex）
 
 ```bash
 cd android-local
-RELEASE_TAG=v3.7.7-android.21 ./build-apk.sh
-# 产物：android-local/build/Agent2API-LocalGateway-3.7.7-android.21-arm64.apk (+ .sha256)
+RELEASE_TAG=v3.7.7-android.22 ./build-apk.sh
+# 产物：android-local/build/Agent2API-LocalGateway-3.7.7-android.22-arm64.apk (+ .sha256)
 ```
 
 本地离线打包默认**不含 Bun 运行时**；需要脚本插件时先下载官方
@@ -494,3 +494,10 @@ App「模型」页从简单列表整体重做，与 Web「模型管理」功能�
 - **Magpie 脚本包回退**：`plugin_host/script/distribution.rs` 在官网 `magpie-file` 下载失败时回退到 `https://raw.githubusercontent.com/magpie-community/plugins/dist/<file>`，来源仍受分发索引中的 SHA-512 校验约束，不降低完整性要求。
 - **Bun 运行时内置**：工作流下载官方 `bun-linux-aarch64-android.zip`（1.4.2）并校验 SHA-256，`build-apk.sh` 将其放入 `lib/arm64-v8a/libbun.so`；`bun.rs` 在 Android 上要求 API 28+ 并优先使用 APK `nativeLibraryDir` 中的 Bun，`GatewayService` 设置 `TMPDIR` 指向应用缓存目录。
 - **版本与体积**：`versionName = 3.7.7-android.21`，`versionCode = 307091`；APK 体积增加约 35MB，Android 7/8 的脚本插件仍不可用。
+
+## App 原生插件页补齐（v3.7.7-android.22 起）
+
+- **Magpie 目录**：`PluginsView` 读取安装态 `scripts.packages` / `scripts.updates` 与商店态 `scripts.recommendations`，支持安装、更新、启停、重载、卸载及单个提供商启停。
+- **统一目录行与计数**：`src/views/plugins/catalog-rows.ts` 合并 WASM、Magpie 脚本、定时任务、用量采集的已安装与商店条目；来源计数分为 Agent2API 官方/社区、Magpie 官方/推荐/社区、自定义源。
+- **搜索/筛选/排序**：支持关键字搜索、类型/来源/分级/安装状态筛选和五种排序；筛选弹窗在 `PluginFilterSheet.tsx`，脚本详情与确认弹窗在 `ScriptSheets.tsx`；列表按 60 条分批加载。
+- **版本**：`versionName = 3.7.7-android.22`，`versionCode = 307092`；本版只改手机端界面与接口调用，Rust 服务端未变。
