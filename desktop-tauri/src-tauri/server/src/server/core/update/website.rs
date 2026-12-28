@@ -122,7 +122,8 @@ pub fn cdn_mirror_for_plugin_url(value: &str, sha256: Option<&str>) -> Option<St
         return None;
     }
     let segments = decoded_segments(&url)?;
-    let ["downloads", "plugins", id, tag, name] = segments.as_slice() else {
+    let parts: Vec<&str> = segments.iter().map(String::as_str).collect();
+    let ["downloads", "plugins", id, tag, name] = parts.as_slice() else {
         return None;
     };
     if id.is_empty() || tag.is_empty() || name.is_empty() {

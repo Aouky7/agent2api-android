@@ -56,6 +56,17 @@ mkdir -p "$MAIN/assets/ui" "$MAIN/jniLibs/arm64-v8a"
 cp -a "$REPO/desktop-tauri/ui/." "$MAIN/assets/ui/"
 cp -f "$SERVER_BIN" "$MAIN/jniLibs/arm64-v8a/libagent2api-server.so"
 chmod 755 "$MAIN/jniLibs/arm64-v8a/libagent2api-server.so"
+# Bun 运行时（可选）：由工作流下载官方 Android aarch64 版后经 BUN_BIN 传入。
+# 它必须放在 nativeLibraryDir 才能被 exec；应用数据目录在 Android 10+ 不允许执行文件。
+rm -f "$MAIN/jniLibs/arm64-v8a/libbun.so"
+BUN_ARGS=()
+if [ -n "${BUN_BIN:-}" ] && [ -f "$BUN_BIN" ]; then
+  cp -f "$BUN_BIN" "$MAIN/jniLibs/arm64-v8a/libbun.so"
+  chmod 755 "$MAIN/jniLibs/arm64-v8a/libbun.so"
+  BUN_ARGS=(--bun "$MAIN/jniLibs/arm64-v8a/libbun.so")
+else
+  echo "提示：未设置 BUN_BIN，APK 不含 Bun 运行时" >&2
+fi
 
 echo "== 4/6 编译新增 Java 类 → classes2.dex"
 rm -rf "$BUILD/classes" "$BUILD/dex"
@@ -79,6 +90,7 @@ python3 "$HERE/tools/build_apk.py" \
   --mobile "$MOBILE" \
   --dex "$BUILD/dex/classes.dex" \
   --jni "$MAIN/jniLibs/arm64-v8a/libagent2api-server.so" \
+  ${BUN_ARGS[@]+"${BUN_ARGS[@]}"} \
   --out "$BUILD/unsigned.apk"
 
 echo "== 6/6 对齐并签名"

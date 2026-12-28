@@ -16,6 +16,7 @@
 | --- | --- | --- |
 | 定位 | 远程管理客户端 | 本机网关 + 管理客户端 |
 | 内置服务端 | 无 | `lib/arm64-v8a/libagent2api-server.so`（Android 交叉编译） |
+| 内置 Bun 运行时 | 无 | `lib/arm64-v8a/libbun.so`（官方 Bun 1.4.2 Android aarch64，Android 9+） |
 | 数据目录 | 只存服务器地址 | `files/agent2api/`（SQLite、密钥、插件、日志） |
 | 默认端口 | — | 3066（避开桌面版常用的 3065） |
 | 应用名 | Agent2API | Agent2API 本地网关 |
@@ -33,13 +34,18 @@ MainActivity（官方 dex）
             │    AGENT2API_UI_DIR     = {filesDir}/ui
             │    AGENT2API_HOST       = 127.0.0.1 或 0.0.0.0（局域网开关）
             │    AGENT2API_PROXY_PORT = 3066（默认，可在设置里改）
+            │    TMPDIR               = {cacheDir}（Bun 临时文件目录）
+            │    AGENT2API_ANDROID_SDK = Build.VERSION.SDK_INT（Bun 要求 Android 9+）
             │    AGENT2API_SELF_UPDATE=0  AGENT2API_CAPTCHA_ENABLED=0
+            ├─ 脚本插件按需拉起 nativeLibraryDir/libbun.so（官方 Bun 1.4.2）
             └─ 健康探测 /health、异常退出自动重启（最多 5 次）
 ```
 
 - **二进制为什么在 `jniLibs`**：Android 10+（API 29）禁止执行应用私有可写目录里的
   文件（W^X）。以 `lib*.so` 形式放进 APK，安装时由系统解压到 `nativeLibraryDir`
   （0755，可执行）才能被 `ProcessBuilder` 拉起。因此 `extractNativeLibs=true`。
+  APK 内置的官方 Bun 运行时同样以 `libbun.so` 放在该目录，网关从
+  `current_exe().parent()` 找到它；Android 7/8 因 Bun 要求 SDK 28+ 会给出明确提示。
 - **面板**：设置页「本机网关」可看状态、启停、局域网开关、自动启动、端口、日志。
   完整管理面板由内置网关在 `http://127.0.0.1:3066/` 提供（手机浏览器可直接访问）。
 - **数据目录**：`{filesDir}/agent2api`，卸载才清空。
@@ -88,6 +94,11 @@ MainActivity（官方 dex）
 - `desktop-tauri/mobile/src/views/SettingsView.tsx`（设置页信息架构重组）
 - `android-local/build-apk.sh`、`android-local/tools/build_apk.py`、
   `android-local/tools/patch_manifest.py`（新类 / 新插件 / 新权限 / 新接收器）
+- `.github/workflows/android-apk.yml`（下载并校验官方 Bun 运行时、校验 APK 内 `libbun.so`）
+- `desktop-tauri/mobile/android/.../GatewayService.java`（为网关设置 `TMPDIR` 与
+  `AGENT2API_ANDROID_SDK`）
+- `desktop-tauri/src-tauri/server/src/server/core/plugin_host/script/bun.rs`
+  （Android 优先使用随包的 `libbun.so`，不再尝试下载）
 - `desktop-tauri/src-tauri/server/src/server/core/...`（9 处 `use super::super` 改为
   `crate::...` 绝对路径）——修 Android 目标交叉编译时的模块解析错误
 
@@ -98,7 +109,7 @@ MainActivity（官方 dex）
 | 提供商插件（WASM） | ✅ 可用（wasmtime 跑在 Rust 进程内） |
 | 定时任务插件（QuickJS 脚本） | ✅ 可用（rquickjs 进程内） |
 | 本地用量采集（WASM） | ⚠️ 引擎可用，但 Android 沙箱读不到其它 App 数据 |
-| 脚本插件（Bun 宿主 JS） | ❌ Bun 没有 Android 版本，报「Bun 暂无适用于当前系统与处理器的运行时」 |
+| 脚本插件（Bun 宿主 JS） | ✅ Android 9+ 可用（APK 内置官方 Bun 1.4.2，经 `libbun.so` 从 nativeLibraryDir 执行）；Android 7/8 仍不可用 |
 
 ---
 
@@ -161,6 +172,7 @@ MainActivity（官方 dex）
 
 3. 推送 tag 会自动触发 `.github/workflows/android-apk.yml`（**Android APK (Local Gateway)**）：
    - 交叉编译 arm64 网关、`npm ci` + 构建 mobile 前端、`fetch-deps.sh` 拉官方底包与 jar；
+   - 下载官方 Bun 1.4.2 Android aarch64 包（校验 SHA-256）并作为 `libbun.so` 打进 APK；
    - 用仓库 Secrets 里的签名密钥签出 APK 与 `.sha256`；
    - 校验 `versionCode` / `versionName` / 关键插件 / 无 WebPanel 残留；
    - 上传 Actions artifact，并自动创建/更新 GitHub Release（上传 APK 与 sha256）。
@@ -171,9 +183,13 @@ MainActivity（官方 dex）
 
 ```bash
 cd android-local
-RELEASE_TAG=v3.7.7-android.20 ./build-apk.sh
-# 产物：android-local/build/Agent2API-LocalGateway-3.7.7-android.20-arm64.apk (+ .sha256)
+RELEASE_TAG=v3.7.7-android.21 ./build-apk.sh
+# 产物：android-local/build/Agent2API-LocalGateway-3.7.7-android.21-arm64.apk (+ .sha256)
 ```
+
+本地离线打包默认**不含 Bun 运行时**；需要脚本插件时先下载官方
+`bun-linux-aarch64-android.zip` 并解压，再以 `BUN_BIN=/路径/bun` 环境变量运行
+`build-apk.sh`，脚本会把它复制为 `jniLibs/arm64-v8a/libbun.so` 一并打进 APK。
 
 App 巡检到该 Release（tag 换算的 versionCode 大于当前安装包）后就会提示更新。
 注意：第一次装「带自更新通道」的版本仍需手动安装一次；之后才走自动提示。
@@ -335,8 +351,9 @@ App 新增「插件」页（默认收在 设置 → 更多功能，可自定义�
 插件更新设置（页脚按钮）：自动检查、检查间隔（15 分钟 ~ 24 小时）、自动更新、
 正式版 / beta 通道；改动即 `PATCH /api/plugins/settings` 保存。
 
-**Bun 脚本插件不提供入口**：Bun 没有 Android 版本，App 里直接隐藏这一类（服务端
-`scripts` 状态为不可用时也不显示），其余三类插件与 Web 同权。
+**Bun 脚本插件需用完整 Web 管理面板**：APK 已内置 Bun 运行时（Android 9+），但 App
+原生插件页仍只展示提供商 / 定时任务 / 用量采集三类；Magpie 等 Bun 脚本插件在手机浏览器
+打开 `http://127.0.0.1:3066/?view=desktop` 的完整桌面版管理面板中安装与管理。
 
 实现文件：`mobile/src/core/api-plugins.ts`（类型与全部接口）、
 `mobile/src/views/PluginsView.tsx`（页面与分段）、
@@ -470,3 +487,10 @@ App「模型」页从简单列表整体重做，与 Web「模型管理」功能�
 - **冲突取舍**：本分支已把手机端模型页/设置页重构成 `ModelCard` 与设置中心目录，所以上游那两处改动下沉到对应组件——`model-domain.ts` 增加 `transcription` 协议与非对话判定（卡片显示「语音」「转写」），`SettingsCategoryViews.tsx` 在「自定义底部导航栏」后补「切换到桌面版网页」（`packaged` 环境不显示）；`api.ts` / `store.ts` / `icons.tsx` / `main.tsx` 合并上游额度查询、账号详情额度分页、`gauge`/`monitor` 图标与 `quota.css`。
 - **产物同源**：`desktop-tauri/ui/m/**`、`ui/sw.js` 不做手工合并，按 mobile 源码 `npm run build` 重建；`ui/i18n/**` 由 `node desktop-tauri/i18n/build.mjs` 重建。上游新增文案的 en / ja / ko / pt-BR 译文已补入 `i18n-src`。
 - **版本与二进制**：`versionName = 3.7.7-android.20`，`versionCode = 307090`；上游改了 Rust 服务端，APK 内的网关二进制由 GitHub Actions 重新交叉编译，签名密钥不变。
+
+## 插件下载回退与 Bun 内置（v3.7.7-android.21 起）
+
+- **官方插件下载回退**：`update/website.rs` 为官网插件包构造 CDN 镜像地址，`plugin_host` 在官网下载非 200（例如 `agent2api.dev` 返回 Cloudflare 1034 的 403）时改用镜像，并继续按 SHA-256 与签名校验。
+- **Magpie 脚本包回退**：`plugin_host/script/distribution.rs` 在官网 `magpie-file` 下载失败时回退到 `https://raw.githubusercontent.com/magpie-community/plugins/dist/<file>`，来源仍受分发索引中的 SHA-512 校验约束，不降低完整性要求。
+- **Bun 运行时内置**：工作流下载官方 `bun-linux-aarch64-android.zip`（1.4.2）并校验 SHA-256，`build-apk.sh` 将其放入 `lib/arm64-v8a/libbun.so`；`bun.rs` 在 Android 上要求 API 28+ 并优先使用 APK `nativeLibraryDir` 中的 Bun，`GatewayService` 设置 `TMPDIR` 指向应用缓存目录。
+- **版本与体积**：`versionName = 3.7.7-android.21`，`versionCode = 307091`；APK 体积增加约 35MB，Android 7/8 的脚本插件仍不可用。

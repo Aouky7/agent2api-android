@@ -89,6 +89,11 @@ fn asset() -> Result<(&'static str, &'static str), String> {
             "bun-linux-aarch64-musl",
             "71760b6c8ea30623b81a4907cb815d48e2ea266f2e73e751534a44a0607950df",
         )),
+        // 安卓 APK 把官方 Bun 作为 libbun.so 与网关放在同一 nativeLibraryDir（见 bundled()）；
+        // 应用数据目录在 Android 10+ 不允许 exec，所以这里不走下载。
+        ("android", "aarch64", _) => {
+            Err("当前安卓安装包未内置 Bun 运行时，请安装包含 Bun 的完整版安装包".into())
+        },
         _ => Err("Bun 暂无适用于当前系统与处理器的运行时".into()),
     }
 }
@@ -103,7 +108,38 @@ fn managed_root() -> PathBuf {
         .join("bun")
 }
 
+/// 安卓 APK 把官方 Bun 作为 `libbun.so` 与网关二进制放在同一个 nativeLibraryDir：
+/// 该目录由系统解压且允许 exec，而应用数据目录在 Android 10+ 不允许执行文件。
+#[cfg(any(target_os = "android", test))]
+fn bundled_in(directory: &Path) -> Option<PathBuf> {
+    let path = directory.join("libbun.so");
+    path.is_file().then_some(path)
+}
+
+#[cfg(target_os = "android")]
+fn bundled() -> Option<PathBuf> {
+    let executable = std::env::current_exe().ok()?;
+    bundled_in(executable.parent()?)
+}
+
+/// 官方 Bun Android 构建以 NDK API 28（Android 9）为目标；更低的系统直接给出明确提示，
+/// 不去执行可能因缺少符号而崩溃的二进制。环境变量缺失时（旧壳）交给探测结果判断。
+#[cfg(target_os = "android")]
+fn android_supports_bundled_bun() -> bool {
+    std::env::var("AGENT2API_ANDROID_SDK")
+        .ok()
+        .and_then(|value| value.parse::<u32>().ok())
+        .is_none_or(|level| level >= 28)
+}
+
 fn installed() -> Result<PathBuf, String> {
+    #[cfg(target_os = "android")]
+    if let Some(path) = bundled() {
+        if !android_supports_bundled_bun() {
+            return Err("内置 Bun 运行时需要 Android 9 及以上系统".into());
+        }
+        return Ok(path);
+    }
     Ok(managed_root()
         .join(VERSION)
         .join(asset()?.0)
@@ -747,4 +783,21 @@ fn extract(bytes: &[u8], target: &str, destination: &Path) -> Result<(), String>
         .persist_noclobber(destination)
         .map_err(|error| error.to_string())?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bundled_bun_is_found_next_to_the_gateway_binary() {
+        let directory = std::env::temp_dir()
+            .join(format!("agent2api-bun-bundled-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).expect("创建临时目录");
+        assert!(bundled_in(&directory).is_none());
+        let expected = directory.join("libbun.so");
+        std::fs::write(&expected, b"bun").expect("写入 libbun.so");
+        assert_eq!(bundled_in(&directory), Some(expected));
+        std::fs::remove_dir_all(&directory).ok();
+    }
 }

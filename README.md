@@ -57,7 +57,7 @@ APK 里同时包含三样东西：
 
 ## 🚀 快速开始
 
-1. **下载安装**：到 [Releases](https://github.com/Aouky7/agent2api-android/releases/latest) 下载最新 APK（当前为 `v3.7.7-android.20`，仅 `arm64-v8a`），安装时允许“安装未知来源应用”。
+1. **下载安装**：到 [Releases](https://github.com/Aouky7/agent2api-android/releases/latest) 下载最新 APK（当前为 `v3.7.7-android.21`，仅 `arm64-v8a`），安装时允许“安装未知来源应用”。
 2. **首次打开**：允许通知权限 → 等待「本机网关」自动启动 → 按提示「首次创建管理员账号」设置用户名和密码（本机网关、Web 管理面板共用这套管理员）。
 3. **添加上游账号**：在「账号」页面登录或添加自己的账号 / API Key；在「模型」页面确认模型已启用（需要别名/路由就继续配置）。
 4. **创建网关 Key**：到「Key」页面创建或查看一把 Key。默认没有配置 Key 时，模型请求会被拒绝。
@@ -82,12 +82,12 @@ APK 里同时包含三样东西：
 - 自签名 APK，包名 `com.agent2api.local`，可与官方 App（`com.agent2api.mobile`）并存；不走应用商店分发。
 - **需要自备上游账号/API Key**，本项目不提供任何模型额度。复用客户端登录态或非官方客户端方式转发，可能不符合部分上游服务的用户协议；请使用小号测试，账号被限流/风控/封禁的风险由使用者自行承担。
 - WebDAV/S3 云同步、OAuth 第三方登录、大库备份导出等场景仍在征集真机反馈，详见 [测试清单](./docs/android/TESTING.md)。
-- Bun 宿主脚本插件没有 Android 运行时；本机用量采集插件受 Android 沙箱限制读不到其它 App 数据；桌面专属能力（系统托盘、桌面窗口、全局缩放等）不适用。
+- Bun 宿主脚本插件在 Android 9+ 的 APK 中已内置官方 Bun 1.4.2 运行时（Android 7/8 仍不可用），需在浏览器打开完整桌面版 Web 管理面板使用；本机用量采集插件受 Android 沙箱限制读不到其它 App 数据；桌面专属能力（系统托盘、桌面窗口、全局缩放等）不适用。
 - 手机端仍有少数旧设置面板使用底部弹窗样式（如改密码、OAuth、通知、计价、请求日志），已归入对应分类，但还没有全部改成整页。
 
 ## 🧪 公测与反馈
 
-**正在招募第一批测试者！** 当前公测版本：**[v3.7.7-android.20](https://github.com/Aouky7/agent2api-android/releases/latest)**。
+**正在招募第一批测试者！** 当前公测版本：**[v3.7.7-android.21](https://github.com/Aouky7/agent2api-android/releases/latest)**。
 
 - 🐞 遇到问题或有建议：请用 [Android 反馈模板](https://github.com/Aouky7/agent2api-android/issues/new?template=android_feedback.yml) 提 Issue；
 - 📋 测试清单与必填信息见 [docs/android/TESTING.md](./docs/android/TESTING.md)；
@@ -106,7 +106,7 @@ APK 里同时包含三样东西：
 | `desktop-tauri/src-tauri/server/` | Rust 网关服务端源码（编译为 `libagent2api-server.so`） |
 | `docs/` | 上游开发文档、README 多语言版本、本仓库的 Android 测试指引 |
 
-APK 现在由 **GitHub Actions** 自动构建：推送 `v*-android.*` tag 或手动触发 [Android APK (Local Gateway)](https://github.com/Aouky7/agent2api-android/actions/workflows/android-apk.yml) 工作流，会编译 arm64 网关、构建前端、打包签名 APK 与 `.sha256`，并在 tag 推送时自动创建/更新 GitHub Release。签名材料保存在仓库 Secrets，源码与离线打包脚本说明见 **[android-local/README.md](./android-local/README.md)**。  
+APK 现在由 **GitHub Actions** 自动构建：推送 `v*-android.*` tag 或手动触发 [Android APK (Local Gateway)](https://github.com/Aouky7/agent2api-android/actions/workflows/android-apk.yml) 工作流，会编译 arm64 网关、构建前端、下载官方 Bun 运行时、打包签名 APK 与 `.sha256`，并在 tag 推送时自动创建/更新 GitHub Release。签名材料保存在仓库 Secrets，源码与离线打包脚本说明见 **[android-local/README.md](./android-local/README.md)**。  
 Android 版本分支的更新记录见 [Releases](https://github.com/Aouky7/agent2api-android/releases)。
 
 ## ⬆️ 上游与许可

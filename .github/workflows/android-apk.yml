@@ -164,6 +164,29 @@ jobs:
           cd ../..
           bash android-local/fetch-deps.sh
 
+      - name: Fetch Bun runtime (Android aarch64)
+        run: |
+          set -euo pipefail
+          # 版本取自服务端 bun.rs，摘要对应 oven-sh/bun 的 bun-linux-aarch64-android.zip。
+          BUN_VERSION="$(sed -n 's/^pub const VERSION: &str = "\([^"]*\)";/\1/p' \
+            desktop-tauri/src-tauri/server/src/server/core/plugin_host/script/bun.rs)"
+          if [ -z "$BUN_VERSION" ]; then
+            echo "::error::无法从 bun.rs 读取 Bun 版本"
+            exit 1
+          fi
+          case "$BUN_VERSION" in
+            1.4.2) BUN_SHA256="a1c7e2983f1bb65146beb256a4d72449f23042412bc2cf278aa6397ba27e0274" ;;
+            *) echo "::error::请先为 Bun $BUN_VERSION 补充 Android 摘要"; exit 1 ;;
+          esac
+          URL="https://github.com/oven-sh/bun/releases/download/bun-v${BUN_VERSION}/bun-linux-aarch64-android.zip"
+          curl -fsSL --retry 5 --retry-delay 3 -o "$RUNNER_TEMP/bun-android.zip" "$URL"
+          echo "${BUN_SHA256}  $RUNNER_TEMP/bun-android.zip" | sha256sum -c -
+          unzip -q -o "$RUNNER_TEMP/bun-android.zip" -d "$RUNNER_TEMP/bun"
+          BUN_BIN="$RUNNER_TEMP/bun/bun-linux-aarch64-android/bun"
+          chmod 755 "$BUN_BIN"
+          echo "BUN_BIN=$BUN_BIN" >> "$GITHUB_ENV"
+          ls -lh "$BUN_BIN"
+
       - name: Decode signing keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -234,6 +257,8 @@ jobs:
           assert b'BackupFilePlugin' in plugins, 'BackupFilePlugin missing from plugins.json'
           assert b'BackupFilePlugin' in dex, 'BackupFilePlugin missing from classes2.dex'
           assert b'WebPanelActivity' not in dex, 'unexpected WebPanelActivity in dex'
+          with z.open('lib/arm64-v8a/libbun.so') as f:
+              assert f.read(4) == b'\x7fELF', 'libbun.so is not an ELF binary'
           print(f'APK OK: versionCode={vc[0]} versionName={vn[0]}')
           PY
 

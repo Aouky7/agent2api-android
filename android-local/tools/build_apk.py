@@ -151,6 +151,8 @@ def main():
                     help='classes2.dex（由 build-apk.sh 用 d8 生成）')
     ap.add_argument('--jni', default=None,
                     help='网关二进制，默认 <mobile>/android/app/src/main/jniLibs/arm64-v8a/libagent2api-server.so')
+    ap.add_argument('--bun', default=os.environ.get('BUN_BIN') or None,
+                    help='Bun 运行时（安卓 aarch64 官方二进制），以 libbun.so 打进 APK；不传则不含 Bun')
     ap.add_argument('--out', default=os.path.join(REPO, 'android-local', 'build', 'unsigned.apk'))
     ap.add_argument('--version-code', type=int, default=None,
                     help='覆盖 versionCode（默认取 RELEASE_TAG 换算，否则 307050）')
@@ -178,6 +180,8 @@ def main():
     for path in (args.base_apk, args.dex, jni, os.path.join(assets, 'ui'), www):
         if not os.path.exists(path):
             raise SystemExit('missing input: %s' % path)
+    if args.bun and not os.path.isfile(args.bun):
+        raise SystemExit('missing input: %s' % args.bun)
 
     orig = zipfile.ZipFile(args.base_apk)
     manifest = axml.parse_axml(orig.read('AndroidManifest.xml'))
@@ -211,6 +215,10 @@ def main():
         # 4) 网关二进制
         zf.write(jni, 'lib/arm64-v8a/libagent2api-server.so',
                  compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
+        # 5) Bun 运行时（可选）：与网关二进制同放 nativeLibraryDir，才能被 exec
+        if args.bun:
+            zf.write(args.bun, 'lib/arm64-v8a/libbun.so',
+                     compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
 
     # 自检：主 dex 必须在（漏掉 classes.dex 会只剩 classes2.dex，安装器会判包无效）
     with zipfile.ZipFile(args.out) as check:
@@ -220,6 +228,8 @@ def main():
                          'lib/arm64-v8a/libagent2api-server.so'):
             if required not in names:
                 raise SystemExit('missing required entry: ' + required)
+        if args.bun and 'lib/arm64-v8a/libbun.so' not in names:
+            raise SystemExit('missing required entry: lib/arm64-v8a/libbun.so')
     print('assembled', args.out, os.path.getsize(args.out), 'bytes; ui files', n_ui,
           'public files', n_pub)
 

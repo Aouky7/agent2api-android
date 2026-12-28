@@ -520,6 +520,14 @@ public class GatewayService extends Service {
             // WebView 里加载验证组件失败导致进不去面板。
             pb.environment().put("AGENT2API_CAPTCHA_ENABLED", "0");
             pb.environment().put("HOME", filesDir.getAbsolutePath());
+            // Bun 默认在 /data/local/tmp 建临时文件，应用沙箱不可写；改指向应用缓存目录，
+            // 内置 Bun 与网关派生的子进程都会继承这个 TMPDIR。
+            File cacheDir = getCacheDir();
+            if (!cacheDir.exists() && !cacheDir.mkdirs()) {
+                throw new IOException("无法创建缓存目录 " + cacheDir);
+            }
+            pb.environment().put("TMPDIR", cacheDir.getAbsolutePath());
+            pb.environment().put("AGENT2API_ANDROID_SDK", String.valueOf(Build.VERSION.SDK_INT));
             pb.environment().put("RUST_BACKTRACE", "1");
 
             process = pb.start();
