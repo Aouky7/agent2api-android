@@ -82,6 +82,7 @@ jobs:
           fi
           echo "ref=$REF" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "apk_name=Agent2API-LocalGateway-${TAG#v}-arm64.apk" >> "$GITHUB_OUTPUT"
           echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
           echo "构建目标：ref=$REF  tag=$TAG  publish=$PUBLISH"
 
@@ -191,16 +192,18 @@ jobs:
           fi
           bash android-local/build-apk.sh
           cd android-local/build
-          sha256sum Agent2API-LocalGateway-3.7.5-arm64.apk > Agent2API-LocalGateway-3.7.5-arm64.apk.sha256
-          ls -lh Agent2API-LocalGateway-3.7.5-arm64.apk*
-          cat Agent2API-LocalGateway-3.7.5-arm64.apk.sha256
+          APK="Agent2API-LocalGateway-${RELEASE_TAG#v}-arm64.apk"
+          sha256sum "$APK" > "$APK.sha256"
+          ls -lh "$APK"*
+          cat "$APK.sha256"
 
       - name: Verify APK version, manifest and signature
         env:
           RELEASE_TAG: ${{ steps.meta.outputs.tag }}
         run: |
           set -euo pipefail
-          APK=android-local/build/Agent2API-LocalGateway-3.7.5-arm64.apk
+          APK="android-local/build/Agent2API-LocalGateway-${RELEASE_TAG#v}-arm64.apk"
+          export APK
           apksigner verify --verbose "$APK" | head -8
           apksigner verify --print-certs "$APK" | head -3
           python3 - <<'PY'
@@ -208,7 +211,7 @@ jobs:
           sys.path.insert(0, 'android-local/tools')
           import axml
 
-          apk = 'android-local/build/Agent2API-LocalGateway-3.7.5-arm64.apk'
+          apk = os.environ['APK']
           tag = os.environ['RELEASE_TAG'].strip()
           m = re.match(r'^v?(\d+)\.(\d+)\.(\d+)-android\.(\d+)$', tag)
           assert m, f'bad RELEASE_TAG: {tag}'
@@ -239,8 +242,8 @@ jobs:
         with:
           name: android-apk-${{ steps.meta.outputs.tag }}
           path: |
-            android-local/build/Agent2API-LocalGateway-3.7.5-arm64.apk
-            android-local/build/Agent2API-LocalGateway-3.7.5-arm64.apk.sha256
+            android-local/build/${{ steps.meta.outputs.apk_name }}
+            android-local/build/${{ steps.meta.outputs.apk_name }}.sha256
           if-no-files-found: error
           retention-days: 30
 

@@ -171,8 +171,8 @@ MainActivity（官方 dex）
 
 ```bash
 cd android-local
-RELEASE_TAG=v3.7.6-android.20 ./build-apk.sh
-# 产物：android-local/build/Agent2API-LocalGateway-3.7.5-arm64.apk (+ .sha256)
+RELEASE_TAG=v3.7.7-android.20 ./build-apk.sh
+# 产物：android-local/build/Agent2API-LocalGateway-3.7.7-android.20-arm64.apk (+ .sha256)
 ```
 
 App 巡检到该 Release（tag 换算的 versionCode 大于当前安装包）后就会提示更新。
@@ -393,7 +393,7 @@ cd desktop-tauri/mobile && npm install && cd ../..
 cd android-local
 ./fetch-deps.sh        # javac 依赖 jar + 官方底包 → build/jars、base/
 ./build-server.sh      # 交叉编译 → ../target/aarch64-linux-android/release/agent2api-server
-./build-apk.sh         # 重建网页/同步/汇编/对齐/签名 → build/Agent2API-LocalGateway-3.7.5-arm64.apk
+./build-apk.sh         # 重建网页/同步/汇编/对齐/签名 → build/Agent2API-LocalGateway-<版本>-arm64.apk
 ```
 
 - `build-apk.sh` 需要签名密钥。默认读

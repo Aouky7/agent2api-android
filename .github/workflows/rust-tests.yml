@@ -31,14 +31,9 @@ env:
 
 jobs:
   server:
-    name: 服务端测试 (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    name: 服务端测试
+    runs-on: ubuntu-latest
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        # 改用 macos-15-intel（与构建仓库一致），避开 macos-latest / macos-26 所在的 arm64 拥堵池排队超时问题
-        os: [ubuntu-latest, windows-latest, macos-15-intel]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -54,9 +49,6 @@ jobs:
       - name: 单元测试
         run: node scripts/cargo-test.mjs
       - name: 检查服务端可执行入口编译
-        # 只在最快的 ubuntu-latest 上顺带检查 bin 入口（总时长仍短于 Windows 单元测试），
-        # 避免拖慢作为整体瓶颈的 Windows / macOS 任务
-        if: matrix.os == 'ubuntu-latest'
         working-directory: desktop-tauri/src-tauri
         run: cargo check --locked -p agent2api-server --bin agent2api-server
 

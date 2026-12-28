@@ -31,7 +31,10 @@ SDK=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
 ANDROID_JAR=${ANDROID_JAR:-${SDK:+$SDK/platforms/android-36/android.jar}}
 D8=${D8:-${SDK:+$SDK/build-tools/36.0.0/d8}}
 SERVER_BIN=${SERVER_BIN:-$REPO/target/aarch64-linux-android/release/agent2api-server}
-OUT=${1:-$BUILD/Agent2API-LocalGateway-3.7.5-arm64.apk}
+# 输出文件名带版本号：有 RELEASE_TAG 时用 tag（去掉 v），否则回退到底包版本 3.7.5
+APK_VERSION=${RELEASE_TAG:+${RELEASE_TAG#v}}
+APK_VERSION=${APK_VERSION:-3.7.5}
+OUT=${1:-$BUILD/Agent2API-LocalGateway-$APK_VERSION-arm64.apk}
 
 for need in "$JAVA" python3 zipalign apksigner; do
   command -v "$need" >/dev/null 2>&1 || { echo "缺少命令: $need" >&2; exit 1; }
