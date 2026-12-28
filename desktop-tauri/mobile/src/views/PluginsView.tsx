@@ -15,8 +15,7 @@ import {
   installTaskPluginFromStore,
   patchTaskPlugin,
   prepareThirdParty,
-  refreshPluginSources,
-  refreshScriptCatalog,
+  refreshPluginRelease,
   reloadPlugin,
   setCollectorEnabled,
   setPluginEnabled,
@@ -279,6 +278,20 @@ export function PluginsView() {
   useEffect(() => {
     setVisibleLimit(60)
   }, [rail, deferredKeyword, filters.eco, filters.agentTier, filters.magpieTier, filters.onlyTrusted, filters.installStatus, filters.sortBy, filters.storeType])
+
+  // 页面保持打开时定期重读服务端已缓存的目录；回到前台时也立即重读。
+  useEffect(() => {
+    const tick = () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
+      setReloadTick(n => n + 1)
+    }
+    const timer = window.setInterval(tick, 120_000)
+    document.addEventListener('visibilitychange', tick)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', tick)
+    }
+  }, [])
 
   /* ─── 操作与轮询 ───────────────────────────────────────── */
 
@@ -664,7 +677,7 @@ export function PluginsView() {
 
   const refreshStore = () => {
     void withBusy(t('正在刷新商店…'), async () => {
-      await Promise.allSettled([refreshPluginSources(), refreshScriptCatalog()])
+      await refreshPluginRelease().catch(() => undefined)
       await sleep(2500)
       refreshAll()
     })

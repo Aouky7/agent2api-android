@@ -501,6 +501,11 @@ export function refreshScriptCatalog(): Promise<unknown> {
   return apiCall('/api/plugins/scripts/catalog/refresh', { method: 'POST', body: {} })
 }
 
+/** 强制刷新全部插件源（Agent2API 官方/社区/自定义源与 Magpie 目录）。 */
+export function refreshPluginRelease(signal?: AbortSignal): Promise<unknown> {
+  return apiCall('/api/plugins/release', { signal })
+}
+
 export type { ScriptOperation, ScriptPackage, ScriptPluginsState, ScriptRecommendation, ScriptUpdate, ScriptUpdatesState }
 
 /* ─── 定时任务插件 ────────────────────────────────────────── */
