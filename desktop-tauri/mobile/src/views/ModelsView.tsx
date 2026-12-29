@@ -76,7 +76,7 @@ function readSavedFilters(): SavedFilters {
   }
 }
 
-export function ModelsView() {
+export function ModelsView({ active = true }: { active?: boolean }) {
   const { server, revision, navTabs, session, sheet } = useStore()
   const initialFilters = useMemo(() => readSavedFilters(), [])
 
@@ -142,10 +142,11 @@ export function ModelsView() {
   }, [loadModels])
 
   useEffect(() => {
+    if (!active) return
     const ac = new AbortController()
     void loadModels(ac.signal, true)
     return () => ac.abort()
-  }, [loadModels, revision])
+  }, [loadModels, revision, active])
 
   const loadFingerprints = useCallback(async () => {
     try {

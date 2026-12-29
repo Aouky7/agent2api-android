@@ -73,7 +73,7 @@ const SPECIAL_META: Array<{ key: SpecialKey; label: string; icon: 'database' | '
   { key: 'title', label: '标题生成', icon: 'spark', desc: '把会话标题请求改写到更便宜的模型' },
 ]
 
-export function RoutingView() {
+export function RoutingView({ active = true }: { active?: boolean }) {
   const { server, revision, navTabs } = useStore()
   const [tab, setTab] = useState<RoutingTab>('config')
   const [sub, setSub] = useState<RouteSub | null>(null)
@@ -134,8 +134,9 @@ export function RoutingView() {
   }, [server?.base])
 
   useEffect(() => {
+    if (!active) return
     void loadHome()
-  }, [loadHome, revision])
+  }, [loadHome, revision, active])
 
   const closeSubImmediate = useCallback(() => {
     subDirtyRef.current = false

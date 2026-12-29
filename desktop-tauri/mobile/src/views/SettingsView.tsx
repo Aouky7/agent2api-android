@@ -23,7 +23,7 @@ import { renderCategoryOverview, renderCategorySubPage } from './settings-center
  * 原设置页的「网关 / 功能导航 / 外观与偏好 / 运行与计费 / 通知与安全 / 日志与数据 /
  * 应用」等分组功能已全部归入对应的分类，同一功能只保留一处入口。
  */
-export function SettingsView() {
+export function SettingsView({ active: _active = true }: { active?: boolean }) {
   const [categoryId, setCategoryId] = useState<string | null>(null)
   const [page, setPage] = useState<string | null>(null)
   const [query, setQuery] = useState('')

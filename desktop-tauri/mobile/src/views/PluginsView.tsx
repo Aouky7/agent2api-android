@@ -184,7 +184,7 @@ function scriptStoreSourceKind(item: ScriptRecommendation): string {
 }
 
 /** 插件管理：已安装 / 可更新 / 提供商 / 定时任务 / 用量采集 / 商店。 */
-export function PluginsView() {
+export function PluginsView({ active = true }: { active?: boolean }) {
   const { server, revision } = useStore()
   const [rail, setRail] = useState<Rail>('installed')
   const [installed, setInstalled] = useState<PluginsInstalledPayload | null>(null)
@@ -282,6 +282,7 @@ export function PluginsView() {
   // 页面保持打开时定期重读服务端已缓存的目录；回到前台时也立即重读。
   useEffect(() => {
     const tick = () => {
+      if (!active) return
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
       setReloadTick(n => n + 1)
     }
@@ -291,7 +292,7 @@ export function PluginsView() {
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', tick)
     }
-  }, [])
+  }, [active])
 
   /* ─── 操作与轮询 ───────────────────────────────────────── */
 

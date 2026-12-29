@@ -56,7 +56,7 @@ function originChoices(): Array<{ id: StatsOrigin; label: string }> {
   ]
 }
 
-export function DashboardView() {
+export function DashboardView({ active = true }: { active?: boolean }) {
   const { server, packaged, session, sessionError, loading, revision } = useStore()
   const [range, setRange] = useState<StatsRange>('today')
   const [origin, setOrigin] = useState<StatsOrigin>('all')
@@ -80,6 +80,7 @@ export function DashboardView() {
   useEffect(() => {
     const controller = new AbortController()
     const id = serverIdentity()
+    if (!active) return
     if (!server?.base) {
       setStatsLoading(false)
       setStatsError('')
@@ -116,19 +117,19 @@ export function DashboardView() {
         }
       })
     return () => controller.abort()
-  }, [queryKey, range, origin, custom.start, custom.end, revision, server?.base, statsRetryTick])
+  }, [queryKey, range, origin, custom.start, custom.end, revision, server?.base, statsRetryTick, active])
 
   useEffect(() => {
     const controller = new AbortController()
     const id = serverIdentity()
-    if (!server?.base) return
+    if (!active || !server?.base) return
     fetchHomeCheckinSummary(controller.signal)
       .then(data => {
         if (serverIdentity() === id) setCheckin(data)
       })
       .catch(() => {})
     return () => controller.abort()
-  }, [revision, server?.base])
+  }, [revision, server?.base, active])
 
   const endpointBase = server?.base || (typeof location !== 'undefined' ? location.origin : '')
   const v1Url = endpointBase ? `${endpointBase.replace(/\/+$/, '')}/v1` : '/v1'
