@@ -509,21 +509,29 @@ pub async fn download(
         name.split_once(version_marker.as_str())
             .map(|(id, _)| id.to_string())
     });
-    // 官网边缘节点偶发整体 403（Cloudflare 1034）时，CDN 上同摘要的包仍可用；
-    // 仅在官网请求失败或非 200 时回退，包内容仍按同一 SHA-256 与签名校验。
-    let (buffer, source) = match fetch_pack(&asset.url, &headers, "官网").await {
-        Ok(response) => (read_download(response, asset, &mut progress).await?, "官网"),
-        Err(primary_error) => {
-            let Some(mirror) = website::cdn_mirror_for_plugin_url(&asset.url, asset.sha256.as_deref())
-                .filter(|url| website::plugin_download_url(url))
-            else {
-                return Err(format!("下载插件包失败：{primary_error}"));
-            };
-            let response = fetch_pack(&mirror, &headers, "CDN 镜像")
-                .await
-                .map_err(|error| format!("下载插件包失败：{primary_error}；CDN 镜像失败：{error}"))?;
-            (read_download(response, asset, &mut progress).await?, "CDN 镜像")
+    // CDN 镜像作为默认下载通道：目录里的 zip 地址仍指向官网，但同摘要的 CDN 副本更快
+    // （实测官网主站常被限速到几 KB/s，CDN 可到数百 KB/s）。摘要缺失、镜像失败或下载
+    // 中断时回退官网主站；两条通道都用同一 SHA-256 与签名校验，来源不影响完整性。
+    let candidates = download_candidates(&asset.url, asset.sha256.as_deref());
+    let mut last_error: Option<String> = None;
+    let mut downloaded: Option<(Vec<u8>, &str)> = None;
+    for (url, label) in candidates {
+        match fetch_pack(&url, &headers, label).await {
+            Ok(response) => match read_download(response, asset, &mut progress).await {
+                Ok(buffer) => {
+                    downloaded = Some((buffer, label));
+                    break;
+                }
+                Err(error) => last_error = Some(format!("{label}下载中断：{error}")),
+            },
+            Err(error) => last_error = Some(error),
         }
+    }
+    let Some((buffer, source)) = downloaded else {
+        return Err(format!(
+            "下载插件包失败：{}",
+            last_error.unwrap_or_else(|| "未知错误".to_string())
+        ));
     };
     if let Some(expected) = asset.sha256.as_ref() {
         if super::install::sha256_hex(&buffer) != *expected {
@@ -551,6 +559,18 @@ async fn fetch_pack(
         return Err(format!("{source}返回 HTTP {}", response.status().as_u16()));
     }
     Ok(response)
+}
+
+/// 官方插件包的下载顺序：有 SHA-256 摘要时 CDN 镜像优先，其次官网主站。
+fn download_candidates(url: &str, sha256: Option<&str>) -> Vec<(String, &'static str)> {
+    let mut candidates = Vec::new();
+    if let Some(mirror) = website::cdn_mirror_for_plugin_url(url, sha256)
+        .filter(|mirror| website::plugin_download_url(mirror))
+    {
+        candidates.push((mirror, "CDN 镜像"));
+    }
+    candidates.push((url.to_string(), "官网"));
+    candidates
 }
 
 fn format_download_prepare_error(error: super::packages::PrepareFailure) -> String {
@@ -727,6 +747,26 @@ mod tests {
             pack["signature"] = sig;
         }
         pack
+    }
+
+    #[test]
+    fn download_candidates_prefers_cdn_mirror_and_falls_back_to_official() {
+        let digest = "c753ffe6b639eb6c54a42cd60afbc70480c686a04c7813e2937d2c9b902f3285";
+        let official = "https://agent2api.dev/downloads/plugins/agent2api-wasm-trae/wasm-trae-v0.1.12/agent2api-wasm-trae-0.1.12-wasm32-unknown-unknown.zip";
+        let candidates = download_candidates(official, Some(digest));
+        assert_eq!(candidates.len(), 2, "应生成 CDN 镜像 + 官网两条候选");
+        assert_eq!(candidates[0].1, "CDN 镜像");
+        assert_eq!(
+            candidates[0].0,
+            format!("https://cdn.agent2api.dev/agent2api/plugins/agent2api-wasm-trae/wasm-trae-v0.1.12/{digest}/agent2api-wasm-trae-0.1.12-wasm32-unknown-unknown.zip")
+        );
+        assert_eq!(candidates[1].1, "官网");
+        assert_eq!(candidates[1].0, official);
+        // 缺摘要时只走官网，不构造镜像地址。
+        let only = download_candidates(official, None);
+        assert_eq!(only.len(), 1);
+        assert_eq!(only[0].1, "官网");
+        assert_eq!(only[0].0, official);
     }
 
     #[test]

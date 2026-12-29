@@ -754,16 +754,36 @@ async fn download_zip_bytes(
         ("User-Agent".to_string(), "agent2api-plugin".to_string()),
         ("Accept".to_string(), "application/octet-stream".to_string()),
     ];
-    let response = website::request(url, &headers, None)
-        .await
-        .map_err(|err| format!("下载定时任务插件失败：{}", err.message))?;
-    if response.status().as_u16() != 200 {
-        return Err(format!(
-            "下载定时任务插件失败：官网返回 HTTP {}",
-            response.status().as_u16()
-        ));
+    // CDN 镜像优先（有 sha256 时）：官网主站被限速时仍可快速拿到同摘要的包，
+    // 镜像失败或下载中断再回退官网；两条通道都用同一 SHA-256 校验。
+    let mut last_error: Option<String> = None;
+    let mut bytes: Option<Vec<u8>> = None;
+    for candidate in download_candidates(url, expected_sha256) {
+        let response = match website::request(&candidate, &headers, None).await {
+            Ok(response) => response,
+            Err(err) => {
+                last_error = Some(format!("下载定时任务插件失败：{}", err.message));
+                continue;
+            }
+        };
+        if response.status().as_u16() != 200 {
+            last_error = Some(format!(
+                "下载定时任务插件失败：官网返回 HTTP {}",
+                response.status().as_u16()
+            ));
+            continue;
+        }
+        match read_zip_download(response, expected_size).await {
+            Ok(data) => {
+                bytes = Some(data);
+                break;
+            }
+            Err(err) => last_error = Some(err),
+        }
     }
-    let bytes = read_zip_download(response, expected_size).await?;
+    let Some(bytes) = bytes else {
+        return Err(last_error.unwrap_or_else(|| "下载定时任务插件失败".to_string()));
+    };
     if let Some(expected) = expected_sha256
         .map(str::trim)
         .filter(|value| !value.is_empty())
@@ -776,6 +796,18 @@ async fn download_zip_bytes(
         }
     }
     Ok(bytes)
+}
+
+/// 下载顺序：有 SHA-256 摘要时 CDN 镜像优先，其次官网主站。
+fn download_candidates(url: &str, sha256: Option<&str>) -> Vec<String> {
+    let mut candidates = Vec::new();
+    if let Some(mirror) = website::cdn_mirror_for_plugin_url(url, sha256)
+        .filter(|mirror| website::plugin_download_url(mirror))
+    {
+        candidates.push(mirror);
+    }
+    candidates.push(url.to_string());
+    candidates
 }
 
 async fn read_zip_download(
@@ -815,6 +847,21 @@ mod tests {
     use zip::write::SimpleFileOptions;
 
     use super::*;
+
+    #[test]
+    fn download_candidates_prefers_cdn_mirror_and_falls_back_to_official() {
+        let digest = "c753ffe6b639eb6c54a42cd60afbc70480c686a04c7813e2937d2c9b902f3285";
+        let official = "https://agent2api.dev/downloads/plugins/agent2api-task-demo/task-demo-v1.0.2/agent2api-task-demo-1.0.2-task-script.zip";
+        let candidates = download_candidates(official, Some(digest));
+        assert_eq!(candidates.len(), 2);
+        assert_eq!(
+            candidates[0],
+            format!("https://cdn.agent2api.dev/agent2api/plugins/agent2api-task-demo/task-demo-v1.0.2/{digest}/agent2api-task-demo-1.0.2-task-script.zip")
+        );
+        assert_eq!(candidates[1], official);
+        let only = download_candidates(official, None);
+        assert_eq!(only, vec![official.to_string()]);
+    }
 
     fn make_zip(files: &[(&str, &str)]) -> Vec<u8> {
         let mut cursor = std::io::Cursor::new(Vec::new());

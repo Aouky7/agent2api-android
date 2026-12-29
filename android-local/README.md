@@ -183,8 +183,8 @@ MainActivity（官方 dex）
 
 ```bash
 cd android-local
-RELEASE_TAG=v3.7.8-android.24 ./build-apk.sh
-# 产物：android-local/build/Agent2API-LocalGateway-3.7.8-android.24-arm64.apk (+ .sha256)
+RELEASE_TAG=v3.7.8-android.25 ./build-apk.sh
+# 产物：android-local/build/Agent2API-LocalGateway-3.7.8-android.25-arm64.apk (+ .sha256)
 ```
 
 本地离线打包默认**不含 Bun 运行时**；需要脚本插件时先下载官方
@@ -515,3 +515,10 @@ App「模型」页从简单列表整体重做，与 Web「模型管理」功能�
 - **仓库流程**：上游停用 `beta` 分支、改为单主干 `main`，本分支的 `frontend-artifacts` / `rust-tests` / `test-build` 已同步为只在 `main` 触发，覆盖任务也改在 `main` 上运行。
 - **产物同源**：`desktop-tauri/ui/m/**`、`ui/sw.js` 按 mobile 源码重建；`ui/i18n/combined/**` 由 `node desktop-tauri/i18n/build.mjs` 重建；`ui/islands/**` 由 `npm --prefix desktop-tauri/ui-islands run build` 重建。
 - **版本与二进制**：`versionName = 3.7.8-android.24`，`versionCode = 307104`；上游改了 Rust 服务端，APK 内的网关二进制由 GitHub Actions 重新交叉编译，签名密钥不变。
+
+## 插件下载通道改为快通道（v3.7.8-android.25 起）
+
+- **官方插件（提供商 / 定时任务 / 用量采集）**：下载时优先走 `cdn.agent2api.dev` 镜像（由官网地址 + SHA-256 拼出），镜像失败或下载中断再回退 `agent2api.dev`；两条通道都按同一 SHA-256 与签名校验。
+- **Magpie 分发插件**：默认改走 `raw.githubusercontent.com/magpie-community/plugins/dist`，失败回退官网 `magpie-file`；仍按分发索引的 SHA-512 校验。
+- **背景**：`agent2api.dev` 主站被限速（实测 1.3MB 包 90 秒只下 230KB，CDN 3.1 秒；Magpie 2.7KB 包官网 33 秒，GitHub raw 0.9 秒）。
+- **版本**：`versionName = 3.7.8-android.25`，`versionCode = 307105`。

@@ -46,23 +46,28 @@ pub(super) async fn download(name: &str, selector: &str) -> Result<Package, Stri
         value.starts_with("sha512-") && !value.chars().any(char::is_whitespace)
     }).ok_or("Magpie 插件缺少 SHA-512 完整性校验值")?;
     super::operations::stage("package", "正在下载 Magpie 社区脚本插件");
-    let download_url = super::website::url("magpie-file", &[("file", file)])?;
-    let archive = match super::download::github_bytes(&download_url, super::packages::MAX_PACKAGE_BYTES).await {
+    // 官方 GitHub dist 源作为默认下载通道：agent2api.dev 主站目前被限速（实测几 KB/s），
+    // 同文件的 raw.githubusercontent.com 副本更快；失败时回退官网 magpie-file。
+    // 两条通道都用分发索引里的 SHA-512 校验，来源切换不影响完整性。
+    let raw_url = raw_fallback_url(file);
+    let archive = match crate::server::core::plugin_host::third_party::net::fetch_public_bytes(
+        &raw_url,
+        "application/octet-stream",
+        super::packages::MAX_PACKAGE_BYTES,
+        90_000,
+    )
+    .await
+    .map(|(bytes, _)| bytes)
+    {
         Ok(bytes) => bytes,
         Err(primary) => {
-            // agent2api.dev 整体 403（Cloudflare 1034）时，Magpie 分发源实际文件仍在
-            // 官方仓库 dist 分支；按同一份索引里的 SHA-512 校验，来源回退不影响完整性。
-            super::operations::stage("package", "官网下载失败，改从 Magpie 官方 GitHub 源下载");
-            let raw_url = raw_fallback_url(file);
-            crate::server::core::plugin_host::third_party::net::fetch_public_bytes(
-                &raw_url,
-                "application/octet-stream",
-                super::packages::MAX_PACKAGE_BYTES,
-                90_000,
-            )
-            .await
-            .map(|(bytes, _)| bytes)
-            .map_err(|fallback| format!("下载 Magpie 插件包失败：{primary}；GitHub 回退失败：{fallback}"))?
+            super::operations::stage("package", "GitHub 源下载失败，改从官网下载");
+            let download_url = super::website::url("magpie-file", &[("file", file)])?;
+            super::download::github_bytes(&download_url, super::packages::MAX_PACKAGE_BYTES)
+                .await
+                .map_err(|fallback| {
+                    format!("下载 Magpie 插件包失败：{primary}；官网回退失败：{fallback}")
+                })?
         }
     };
     super::packages::verify_integrity(&archive, integrity)?;
