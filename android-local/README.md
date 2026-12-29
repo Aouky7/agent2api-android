@@ -183,8 +183,8 @@ MainActivity（官方 dex）
 
 ```bash
 cd android-local
-RELEASE_TAG=v3.7.7-android.23 ./build-apk.sh
-# 产物：android-local/build/Agent2API-LocalGateway-3.7.7-android.23-arm64.apk (+ .sha256)
+RELEASE_TAG=v3.7.8-android.24 ./build-apk.sh
+# 产物：android-local/build/Agent2API-LocalGateway-3.7.8-android.24-arm64.apk (+ .sha256)
 ```
 
 本地离线打包默认**不含 Bun 运行时**；需要脚本插件时先下载官方
@@ -507,3 +507,11 @@ App「模型」页从简单列表整体重做，与 Web「模型管理」功能�
 - **全量刷新**：App「刷新商店」改调 `/api/plugins/release`，一次强制刷新 Agent2API 官方/社区、自定义源与 Magpie 目录。
 - **自动重读**：插件页保持打开时每 2 分钟、以及页面回到前台时重读服务端缓存目录；插件数量随目录增减自动更新。
 - **版本**：`versionName = 3.7.7-android.23`，`versionCode = 307093`；服务端未变。
+
+## 上游 3.7.8 跟进（v3.7.8-android.24 起）
+
+- **基线升级**：合并上游 `v3.7.8`（管理面板安全入口、验证码引擎扩至 10 款、三档调试报文、账号 FIFO 公平排队与耗时瀑布图、阿里云百炼与腾讯云国内版 Token Plan 预置模板、IP 黑名单面板隔离与全屏封禁页、流式心跳修复等）。
+- **冲突取舍**：手机端总览 / 模型 / 路由 / 设置中心是本分支重写过的结构，上游的 `active` 属性与 `page-cache` 缓存没有整段覆盖进来——保留本分支视图，只补 `active` 属性并在非激活时跳过刷新；`servers.ts` 保留本分支的本地网关判断并合并上游的安全入口 `entryPath` / `parseServerInput`。
+- **仓库流程**：上游停用 `beta` 分支、改为单主干 `main`，本分支的 `frontend-artifacts` / `rust-tests` / `test-build` 已同步为只在 `main` 触发，覆盖任务也改在 `main` 上运行。
+- **产物同源**：`desktop-tauri/ui/m/**`、`ui/sw.js` 按 mobile 源码重建；`ui/i18n/combined/**` 由 `node desktop-tauri/i18n/build.mjs` 重建；`ui/islands/**` 由 `npm --prefix desktop-tauri/ui-islands run build` 重建。
+- **版本与二进制**：`versionName = 3.7.8-android.24`，`versionCode = 307104`；上游改了 Rust 服务端，APK 内的网关二进制由 GitHub Actions 重新交叉编译，签名密钥不变。
