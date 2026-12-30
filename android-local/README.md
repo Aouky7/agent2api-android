@@ -183,7 +183,7 @@ MainActivity（官方 dex）
 
 ```bash
 cd android-local
-RELEASE_TAG=v3.8.0-android.2 ./build-apk.sh
+RELEASE_TAG=v3.8.0-android.3 ./build-apk.sh
 # 产物：android-local/build/Agent2API-LocalGateway-3.7.9-android.26-arm64.apk (+ .sha256)
 ```
 
@@ -529,3 +529,12 @@ App「模型」页从简单列表整体重做，与 Web「模型管理」功能�
 - **自定义视图移植**：本分支总览 / 模型 / 路由 / 设置中心保留自身结构；`busyPolicy`（主力满载）与别名候选标记已移植进 `ProfileEditor` / `RouteGroupEditor`，设置中心「关于」与搜索索引补「插件批量更新与自动更新」入口。
 - **本分支问题修复**：原生桥日志改 `JSArray` 并加全局 ErrorBoundary（修「查看日志」黑屏）；安卓 WASM `runtime.platform` 由 `other` 改为 `linux`。
 - **版本与二进制**：`versionName = 3.7.9-android.26`，`versionCode = 307116`；APK 内网关二进制重新交叉编译为 3.7.9，签名密钥不变。
+
+
+## 对齐剩余实用缺口（v3.8.0-android.3 起）
+
+- **Copilot 设备码卡片**：`MobileInteractionPanel` 识别授权说明里的设备码并大号展示 + 一键复制 + 直达授权页。
+- **速度档位**：`MappingsOverviewSheet` 支持自定义映射 `serviceTier`（`priority`/`ultrafast`）新增与切换；`draftOfCustom` 与 `saveCustomProviderModels` 完整透传 `serviceTier`。
+- **IP 白名单**：新增 `IpWhitelistSheet`（`/api/panel/ip-whitelist`），接入账户分类。
+- **关键词替换规则**：新增 `SanitizeRulesSheet`（`/api/sanitize` GET/PUT 词表与范围编辑），接入安全分类。
+- **版本**：`versionName = 3.8.0-android.3`，`versionCode = 308003`；无 Rust 改动。

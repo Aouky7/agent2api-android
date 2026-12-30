@@ -20,7 +20,7 @@ body:
     attributes:
       label: App 版本
       description: 设置 → 关于与更新 或安装包文件名里的版本
-      placeholder: v3.8.0-android.2
+      placeholder: v3.8.0-android.3
     validations:
       required: true
 
