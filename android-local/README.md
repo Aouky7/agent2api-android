@@ -183,7 +183,7 @@ MainActivity（官方 dex）
 
 ```bash
 cd android-local
-RELEASE_TAG=v3.8.0-android.6 ./build-apk.sh
+RELEASE_TAG=v3.8.0-android.7 ./build-apk.sh
 # 产物：android-local/build/Agent2API-LocalGateway-3.7.9-android.26-arm64.apk (+ .sha256)
 ```
 
@@ -559,3 +559,10 @@ App「模型」页从简单列表整体重做，与 Web「模型管理」功能�
 
 - 新增 `AssistantSettingsSheet`，在对话页右上角滑杆按钮打开；通过 `fetchAssistantConfig` / `saveAssistantConfig` 读写模型、思考档位、权限模式、系统提示词与 21 只工具勾选（App 对话执行 7 只只读工具，其余供 Web 助手）。
 - **版本**：`versionName = 3.8.0-android.6`，`versionCode = 308006`；无 Rust 改动。
+
+
+## 请求日志清空与版本号一致（v3.8.0-android.7 起）
+
+- `clearRequests` 补带 `all=1` 参数满足服务端护栏，清空按钮加二次确认（关闭 #7）。
+- `vite.config.ts` 支持 `APP_VERSION_OVERRIDE`，`build-apk.sh` 注入 `APK_VERSION`（`RELEASE_TAG` 去 v），使前端 `APP_VERSION` 与 APK `versionName` 一致（关闭 #6）。
+- **版本**：`versionName = 3.8.0-android.7`，`versionCode = 308007`；无 Rust 改动。
