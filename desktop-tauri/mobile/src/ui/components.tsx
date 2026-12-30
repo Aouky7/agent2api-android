@@ -123,15 +123,13 @@ export function getTabMeta(id: TabId): TabMeta {
 }
 
 export function NavigationDock() {
-  const { tab, navTabs, packaged, mobileUpdate, gatewayUpdate, pluginUpdateCount } = useStore()
+  const { tab, navTabs, packaged, mobileUpdate } = useStore()
   const items = navTabs.map(id => getTabMeta(id))
   const activeIdx = items.findIndex(item => item.id === tab)
   if (activeIdx < 0) return null
-  const showSettingsDot =
-    (packaged && mobileUpdate?.hasUpdate === true)
-    || gatewayUpdate?.hasUpdate === true
-    || gatewayUpdate?.pendingRestart === true
-    || pluginUpdateCount > 0
+  // 底部「设置」红点只提示本分支 APK 有新版本：安卓网关随 APK 分发（自更新关闭），
+  // 插件更新在插件页有独立计数，不应让设置图标亮无来源的红点。
+  const showSettingsDot = packaged && mobileUpdate?.hasUpdate === true
 
   return (
     <div className='fc-dock-wrap'>
