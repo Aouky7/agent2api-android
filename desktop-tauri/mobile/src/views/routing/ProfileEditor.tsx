@@ -84,6 +84,11 @@ function ensureProviderInProfile(workspace: RoutingWorkspace, profile: RouteProf
   return { ...profile, providers, accountOrder }
 }
 
+const BUSY_POLICY_OPTIONS = [
+  { value: 'switch', label: '立即切换空闲' },
+  { value: 'queue_primary', label: '优先主力排队' },
+]
+
 export function ProfileEditor({
   scope,
   refreshToken = 0,
@@ -301,6 +306,7 @@ export function ProfileEditor({
   const effectiveProfile = inherited ? workspace.inheritedProfile || profile : profile
   const globalStrategy = workspace.globalSettings?.routingStrategy || workspace.settings.routingStrategy
   const globalSticky = workspace.globalSettings?.routingSticky || workspace.settings.routingSticky
+  const globalBusyPolicy = workspace.globalSettings?.routingBusyPolicy || workspace.settings.routingBusyPolicy || 'switch'
   const globalPriority = workspace.globalSettings?.routingPriority || workspace.settings.routingPriority || 'sticky'
 
   const strategyOptions = isGlobal
@@ -410,15 +416,34 @@ export function ProfileEditor({
                 onSelect={next => patchProfile(p => ({ ...p, sticky: next || undefined }))}
               />
             </div>
-            <div className='rt-field' style={{ marginBottom: 2 }}>
-              <div className='rt-field-label'>{t('生效优先级')}</div>
-              <InlinePicker
-                value={profile.priority || ''}
-                options={priorityOptions}
-                title={t('选择生效优先级')}
-                onSelect={next => patchProfile(p => ({ ...p, priority: next || undefined }))}
-              />
-            </div>
+              <div className='rt-field' style={{ marginBottom: 2 }}>
+                <div className='rt-field-label'>{t('生效优先级')}</div>
+                <InlinePicker
+                  value={profile.priority || ''}
+                  options={priorityOptions}
+                  title={t('选择生效优先级')}
+                  onSelect={next => patchProfile(p => ({ ...p, priority: next || undefined }))}
+                />
+              </div>
+              <div className='rt-field' style={{ marginBottom: 0 }}>
+                <div className='rt-field-label'>{t('主力满载策略')}</div>
+                <InlinePicker
+                  value={profile.busyPolicy || ''}
+                  title={t('选择主力满载策略')}
+                  options={
+                    isGlobal
+                      ? BUSY_POLICY_OPTIONS
+                      : [
+                          {
+                            value: '',
+                              label: `${t('跟随全局')}（${globalBusyPolicy === 'queue_primary' ? t('优先主力排队') : t('立即切换空闲')}）`,
+                          },
+                          ...BUSY_POLICY_OPTIONS,
+                        ]
+                  }
+                  onSelect={next => patchProfile(p => ({ ...p, busyPolicy: next || undefined }))}
+                />
+              </div>
           </>
         )}
       </CommonCard>

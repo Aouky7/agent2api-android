@@ -18,6 +18,7 @@ export type RouteProfile = {
   strategy?: string
   sticky?: string
   priority?: string
+  busyPolicy?: string
 }
 
 export type RouteMember = {
@@ -43,6 +44,7 @@ export type RouteGroup = {
   strategy: string
   sticky: string
   priority?: string
+  busyPolicy?: string
   members: RouteMember[]
 }
 
@@ -53,6 +55,10 @@ export type RouteModelChoice = {
   name: string
   accountCount: number
   enabled?: boolean
+  isAlias?: boolean
+  targetModel?: string
+  reasoning?: string
+  serviceTier?: string
   capabilities: {
     supportsToolCall?: boolean | null
     supportsImages?: boolean | null
@@ -176,6 +182,7 @@ export type RouteSettingsExt = {
   routingStrategy: string
   routingSticky: string
   routingPriority?: string
+  routingBusyPolicy?: string
   routingFailoverBackoff?: boolean
   routingSink?: boolean
   routingBreakerEnabled?: boolean
@@ -581,6 +588,7 @@ export function normalizeProfileForSave(profile: RouteProfile): RouteProfile {
     ...(profile.strategy ? { strategy: profile.strategy } : {}),
     ...(profile.sticky ? { sticky: profile.sticky } : {}),
     ...(profile.priority ? { priority: profile.priority } : {}),
+    ...(profile.busyPolicy ? { busyPolicy: profile.busyPolicy } : {}),
   }
 }
 
@@ -597,6 +605,7 @@ export function normalizeGroupForSave(group: RouteGroup): RouteGroup {
     strategy: group.strategy || 'order',
     sticky: group.sticky || 'auto',
     ...(priority ? { priority } : {}),
+    ...(group.busyPolicy ? { busyPolicy: group.busyPolicy } : {}),
     members: group.members.map(member => ({
       id: member.id,
       provider: member.provider,

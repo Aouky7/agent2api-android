@@ -1153,10 +1153,10 @@ export function testModelOnline(
     reasoning?: string
     stream?: boolean
     proxy?: string
-    timeout_secs?: number
-    test_id?: string
     size?: string
     images?: string[]
+    timeout_secs?: number
+    test_id?: string
     protocol?:
       | 'chat_completions'
       | 'responses'
@@ -1171,14 +1171,21 @@ export function testModelOnline(
       | 'tts'
       | 'transcription'
   },
-  signal?: AbortSignal,
-  apiKey?: string,
+  options?: AbortSignal | { signal?: AbortSignal; apiKey?: string },
+  legacyApiKey?: string,
 ): Promise<ModelTestResponse> {
+  const signal = options instanceof AbortSignal ? options : options?.signal
+  const apiKey =
+    legacyApiKey !== undefined
+      ? legacyApiKey
+      : options instanceof AbortSignal
+        ? undefined
+        : options?.apiKey
   return apiCall<ModelTestResponse>('/api/models/test', {
     method: 'POST',
     body: payload,
     signal,
-    ...(apiKey ? { apiKey } : {}),
+    ...(apiKey !== undefined ? { apiKey } : {}),
   })
 }
 
@@ -1316,6 +1323,7 @@ export type RouteSettings = {
   routingStrategy?: string
   routingSticky?: string
   routingPriority?: string
+  routingBusyPolicy?: string
   routingFailoverBackoff?: boolean
   routingSink?: boolean
   routingBreakerEnabled?: boolean
@@ -1340,6 +1348,7 @@ export type RouteQueuePayload = {
   strategy?: string
   sticky?: string
   priority?: string
+  busyPolicy?: string
   model?: string | null
   lastRequestModel?: string | null
   pickedId?: string

@@ -55,6 +55,7 @@ export type SettingsSheetTarget =
   | 'servers'
   | 'forwarding-config'
   | 'app-update'
+  | 'plugin-updates'
   | 'requests'
   | 'logs'
   | 'nav-customizer'
@@ -130,4 +131,5 @@ export const SETTINGS_SEARCH_INDEX: ReadonlyArray<SettingsSearchItem> = [
   { categoryId: 'system', title: '版本与运行环境信息', keywords: '版本 信息 运行环境 系统 诊断 system' },
   // 关于与更新
   { categoryId: 'about', sheet: 'app-update', title: '应用更新与下载通道', keywords: '更新 版本 升级 下载镜像 update' },
+  { categoryId: 'about', sheet: 'plugin-updates', title: '插件批量更新与自动更新', keywords: '插件更新 批量更新 自动更新 更新中心 plugin update' },
 ]

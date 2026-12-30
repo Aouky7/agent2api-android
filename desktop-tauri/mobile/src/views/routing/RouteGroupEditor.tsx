@@ -176,7 +176,7 @@ export function RouteGroupEditor({
           label: c.model,
           subtitle: `${providerDisplayName(c.provider, c.providerLabel)} · ${t('{n} 个账号', { n: c.accountCount })}`,
           groupLabel: providerDisplayName(c.provider, c.providerLabel),
-          badge: c.enabled === false ? t('已停用') : undefined,
+          badge: c.isAlias ? t('别名') : c.enabled === false ? t('已停用') : undefined,
         })),
     [catalog, membersExistingKeys],
   )
@@ -421,7 +421,7 @@ export function RouteGroupEditor({
             onSelect={next => update(g => ({ ...g, sticky: next }))}
           />
         </div>
-        <div className='rt-field' style={{ marginBottom: 0 }}>
+        <div className='rt-field'>
           <div className='rt-field-label'>{t('生效优先级')}</div>
           <InlinePicker
             value={group.priority || ''}
@@ -431,6 +431,19 @@ export function RouteGroupEditor({
               ...PRIORITY_OPTIONS,
             ]}
             onSelect={next => update(g => ({ ...g, priority: next || undefined }))}
+          />
+        </div>
+        <div className='rt-field' style={{ marginBottom: 0 }}>
+          <div className='rt-field-label'>{t('主力满载策略')}</div>
+          <InlinePicker
+            value={group.busyPolicy || ''}
+            title={t('选择主力满载策略')}
+            options={[
+              { value: '', label: t('跟随全局满载策略') },
+              { value: 'switch', label: t('立即切换空闲') },
+              { value: 'queue_primary', label: t('优先主力排队') },
+            ]}
+            onSelect={next => update(g => ({ ...g, busyPolicy: next || undefined }))}
           />
         </div>
       </CommonCard>

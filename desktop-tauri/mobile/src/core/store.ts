@@ -25,6 +25,7 @@ import {
   setNetworkHandlers,
   syncNetworkTarget,
 } from './network'
+import { resetMobileFingerprintStore } from './model-fingerprint'
 import {
   configurePageCacheBridge,
   markMobilePageCacheStale,
@@ -32,6 +33,8 @@ import {
   scheduleMobilePreload,
   syncKeysCacheTimestamp,
 } from './page-cache'
+import { getCachedGatewayUpdate, type GatewayUpdateInfo } from './gateway-updater'
+import { countUpdatableFromPluginsPayload } from './plugin-updater'
 import { getCachedMobileUpdate, maybeNotifyLocalUpdate, type MobileUpdateInfo } from './updater'
 import {
   activeServer,
@@ -69,6 +72,7 @@ export type SheetState =
   | { kind: 'account-detail'; account: Account; initialQuotaTab?: 'windows' | 'models' }
   | { kind: 'model-test'; model: ManageModel; initialMode?: 'connectivity' | 'fingerprint'; initialAccountId?: string; taskId?: string }
   | { kind: 'batch-test'; taskId?: string; models?: ManageModel[]; mode?: 'connectivity' | 'fingerprint' }
+  | { kind: 'model-batch-fingerprint'; models: ManageModel[] }
   | { kind: 'model-mappings' }
   | { kind: 'key-editor'; item?: GatewayKey }
   | { kind: 'requests' }
@@ -79,6 +83,7 @@ export type SheetState =
   | { kind: 'password' }
   | { kind: 'notifications' }
   | { kind: 'oauth' }
+  | { kind: 'plugin-updates' }
   | { kind: 'pricing'; provider?: string; model?: string; pricing?: import('./pricing').ModelPricingInfo | null; tab?: 'general' | 'model' | 'provider' }
   | { kind: 'background-run' }
   | { kind: 'gateway' }
@@ -111,6 +116,8 @@ export type AppState = {
   sessionError: string
   authLost: 'login' | 'key' | null
   mobileUpdate: MobileUpdateInfo | null
+  gatewayUpdate: GatewayUpdateInfo | null
+  pluginUpdateCount: number
   toasts: ToastItem[]
   revision: number
   refreshSeq: number
@@ -204,6 +211,8 @@ let state: AppState = {
   sessionError: '',
   authLost: null,
   mobileUpdate: null,
+  gatewayUpdate: null,
+  pluginUpdateCount: 0,
   toasts: [],
   revision: 0,
   refreshSeq: 0,
@@ -289,6 +298,15 @@ export const store = {
     maybeNotifyLocalUpdate(mobileUpdate)
   },
 
+  setGatewayUpdate(gatewayUpdate: GatewayUpdateInfo | null): void {
+    patchState({ gatewayUpdate })
+  },
+
+  setPluginUpdateCount(pluginUpdateCount: number): void {
+    const next = Number.isFinite(pluginUpdateCount) ? Math.max(0, Math.floor(pluginUpdateCount)) : 0
+    if (next !== state.pluginUpdateCount) patchState({ pluginUpdateCount: next })
+  },
+
   getKeysMutationSeq(): number {
     return keysMutationSeq
   },
@@ -331,6 +349,7 @@ export const store = {
     setActiveServer(id)
     keysMutationSeq += 1
     resetMobilePageCache()
+    resetMobileFingerprintStore()
     syncNetworkTarget(serverIdentity(), Boolean(activeServer()?.base))
     patchState({
       server: activeServer(),
@@ -340,6 +359,8 @@ export const store = {
       sessionError: '',
       authLost: null,
       mobileUpdate: null,
+      gatewayUpdate: null,
+      pluginUpdateCount: 0,
     })
     void store.refresh(true)
   },
@@ -359,6 +380,7 @@ export const store = {
     if (targetChanged) {
       keysMutationSeq += 1
       resetMobilePageCache()
+      resetMobileFingerprintStore()
     }
     patchState({
       server: nextServer,
@@ -368,6 +390,7 @@ export const store = {
             sessionError: '',
             authLost: null,
             mobileUpdate: null,
+            ...(targetChanged ? { gatewayUpdate: null, pluginUpdateCount: 0 } : {}),
           }
         : {}),
       ...(targetChanged
@@ -388,6 +411,7 @@ export const store = {
     removeServer(id)
     keysMutationSeq += 1
     resetMobilePageCache()
+    resetMobileFingerprintStore()
     syncNetworkTarget(serverIdentity(), Boolean(activeServer()?.base))
     patchState({
       server: activeServer(),
@@ -397,6 +421,8 @@ export const store = {
       sessionError: '',
       authLost: null,
       mobileUpdate: null,
+      gatewayUpdate: null,
+      pluginUpdateCount: 0,
     })
     if (activeServer()) {
       void store.refresh(true)
@@ -408,6 +434,7 @@ export const store = {
     storeApiKey('')
     keysMutationSeq += 1
     resetMobilePageCache()
+    resetMobileFingerprintStore()
     patchState({
       authLost: 'login',
       session: null,
@@ -505,19 +532,24 @@ export const store = {
           }
         })
         .catch(() => {})
-      void apiCall<{
-        packs?: Array<{ providers?: Array<{ id?: string | null; label?: string | null }> | null }> | null
-        scripts?: {
-          packages?: Array<{ providers?: Array<{ id?: string | null; label?: string | null }> | null }> | null
-        } | null
-      }>('/api/plugins?scope=installed&icons=url', { signal: controller.signal })
+      void apiCall<import('../../../ui-shared/plugins').PluginsPayload>(
+        '/api/plugins?scope=installed&icons=url',
+        { signal: controller.signal },
+      )
         .then(res => {
           if (serverIdentity() !== identity || controller.signal.aborted) return
           const changedPacks = syncProviderLabels(res?.packs)
           const changedScripts = syncProviderLabels(res?.scripts?.packages)
-          if (changedPacks || changedScripts) {
-            patchState({})
+          const nextCount = countUpdatableFromPluginsPayload(res)
+          if (changedPacks || changedScripts || nextCount !== state.pluginUpdateCount) {
+            patchState({ pluginUpdateCount: nextCount })
           }
+        })
+        .catch(() => {})
+      void getCachedGatewayUpdate(controller.signal)
+        .then(info => {
+          if (serverIdentity() !== identity || controller.signal.aborted || !info) return
+          patchState({ gatewayUpdate: info })
         })
         .catch(() => {})
       if (state.packaged) {

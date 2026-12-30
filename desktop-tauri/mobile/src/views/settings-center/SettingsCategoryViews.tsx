@@ -692,6 +692,7 @@ function AboutOverview() {
       </CommonCard>
       <ListGroup>
         <LegacyJump icon='bolt' tone='blue' title='应用更新与下载通道' subtitle='检查更新、更新日志与镜像下载设置' kind='app-update' />
+        <LegacyJump icon='cube' tone='green' title='插件批量更新与自动更新' subtitle='统一检查并更新插件，配置自动更新' kind='plugin-updates' />
       </ListGroup>
     </>
   )
