@@ -31,7 +31,7 @@
  * 填的表单会被一次自动刷新清掉。页面侧在设置页给「重启以更新」按钮。
  */
 
-const CACHE = 'agent2api-mobile-f31f6dc795e5'
+const CACHE = 'agent2api-mobile-19f7d2616f47'
 
 /** 预缓存的外壳文件（相对 SW 所在目录，即 `ui/` 根） */
 const SHELL = [

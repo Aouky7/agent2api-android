@@ -9,12 +9,14 @@ import {
   streamAssistantChat,
   type AssistantSessionSummary,
   type ChatMessage,
+  type ToolCallRecord,
   type GatewayKey,
   type ManageModel,
 } from '../core/api'
 import { copyText, formatRelativeTime, providerDisplayName } from '../core/format'
 import { t } from '../core/i18n'
 import { getCachedModels, loadCachedKeys, loadCachedModels } from '../core/page-cache'
+import { getEnabledAssistantTools, runAssistantReadTool } from '../core/assistant-tools'
 import { serverIdentity } from '../core/servers'
 import { store, useStore } from '../core/store'
 import {
@@ -174,39 +176,86 @@ export function ChatView({ active = true }: { active?: boolean }) {
     let accContent = ''
     let accReasoning = ''
 
+    const toolNotes: string[] = []
     try {
-      await streamAssistantChat({
-        apiKey: activeKeyObj?.key || '',
-        messages: nextHistory,
-        model: selectedModel || null,
-        signal: controller.signal,
-        onDelta: delta => {
-          if (delta.content) accContent += delta.content
-          if (delta.reasoning) accReasoning += delta.reasoning
-          setMessages(prev =>
-            prev.map(m =>
-              m.id === assistantMsgId
-                ? { ...m, content: accContent, reasoning: accReasoning }
-                : m,
-            ),
-          )
-        },
-      })
+      const tools = await getEnabledAssistantTools()
+      const wire: ChatMessage[] = nextHistory
+        .filter(m => m.role === 'user' || m.role === 'assistant')
+        .map(m => ({ id: m.id, role: m.role, content: m.content || '' }))
 
-      const finalMessages: ChatMessage[] = [
-        ...nextHistory,
-        {
-          id: assistantMsgId,
-          role: 'assistant',
-          content: accContent || '（已完成响应）',
-          reasoning: accReasoning || undefined,
-          createdAt: Date.now(),
-        },
-      ]
-      setMessages(finalMessages)
-      void saveAssistantSession(sessionId, finalMessages, selectedModel, sessionTitle).catch(
-        () => {},
-      )
+      for (let round = 0; round < 5; round++) {
+        if (controller.signal.aborted) return
+        let roundContent = ''
+        let roundReasoning = ''
+        const callParts = new Map<number, { id?: string; name: string; args: string }>()
+        const useTools = round < 4 && tools.length > 0
+
+        await streamAssistantChat({
+          apiKey: activeKeyObj?.key || '',
+          messages: wire,
+          model: selectedModel || null,
+          tools: useTools ? (tools as unknown as Array<Record<string, unknown>>) : undefined,
+          signal: controller.signal,
+          onDelta: delta => {
+            if (delta.content) roundContent += delta.content
+            if (delta.reasoning) roundReasoning += delta.reasoning
+            if (delta.toolCalls) {
+              for (const part of delta.toolCalls) {
+                const idx = typeof part.index === 'number' ? part.index : 0
+                const cur = callParts.get(idx) || { name: '', args: '' }
+                if (part.id) cur.id = part.id
+                if (part.function?.name) cur.name += part.function.name
+                if (part.function?.arguments) cur.args += part.function.arguments
+                callParts.set(idx, cur)
+              }
+            }
+            const trace = toolNotes.length ? `[${toolNotes.join(' · ')}]\n` : ''
+            const shownReasoning = trace + roundReasoning
+            setMessages(prev =>
+              prev.map(m =>
+                m.id === assistantMsgId
+                  ? { ...m, content: roundContent || m.content, reasoning: shownReasoning }
+                  : m,
+              ),
+            )
+          },
+        })
+
+        const calls: ToolCallRecord[] = [...callParts.entries()]
+          .sort((a, b) => a[0] - b[0])
+          .map(([, v]) => ({ id: v.id || `call_${round}_${Math.random().toString(36).slice(2, 8)}`, name: v.name, arguments: v.args || '{}' }))
+          .filter(c => Boolean(c.name))
+
+        if (!calls.length || !useTools) {
+          const finalReasoning = (toolNotes.length ? `[${toolNotes.join(' · ')}]\n` : '') + roundReasoning
+          const finalMessages: ChatMessage[] = [
+            ...nextHistory,
+            {
+              id: assistantMsgId,
+              role: 'assistant',
+              content: roundContent || '（已完成响应）',
+              reasoning: finalReasoning || undefined,
+              createdAt: Date.now(),
+            },
+          ]
+          setMessages(finalMessages)
+          void saveAssistantSession(sessionId, finalMessages, selectedModel, sessionTitle).catch(() => {})
+          break
+        }
+
+        wire.push({ id: `at_${Date.now()}_${round}`, role: 'assistant', content: roundContent || '', toolCalls: calls })
+        for (const call of calls) {
+          const result = await runAssistantReadTool(call.name, call.arguments)
+          toolNotes.push(result.label)
+          wire.push({ id: `tr_${call.id}`, role: 'tool', content: result.text, toolCallId: call.id })
+        }
+        const trace = `[${toolNotes.join(' · ')}]`
+        setMessages(prev =>
+          prev.map(m =>
+            m.id === assistantMsgId ? { ...m, reasoning: `${trace}\n正在根据查询结果整理回答…` } : m,
+          ),
+        )
+      }
     } catch (err) {
       if (controller.signal.aborted) return
       const errMsg = err instanceof Error ? err.message : '请求失败'

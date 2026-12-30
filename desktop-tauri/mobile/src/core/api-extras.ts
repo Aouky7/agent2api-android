@@ -107,14 +107,28 @@ export async function streamAssistantChat(options: {
   messages: ChatMessage[]
   model?: string | null
   reasoning?: string | null
+  tools?: Array<Record<string, unknown>>
   signal?: AbortSignal
-  onDelta: (delta: { content?: string; reasoning?: string }) => void
+  onDelta: (delta: {
+    content?: string
+    reasoning?: string
+    toolCalls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }>
+  }) => void
 }): Promise<void> {
-  const wireMessages = options.messages.map(m => ({
-    role: m.role,
-    content: m.content || '',
-  }))
+  const wireMessages = options.messages.map(m => {
+    const wire: Record<string, unknown> = { role: m.role, content: m.content || '' }
+    if (m.toolCalls?.length) {
+      wire.tool_calls = m.toolCalls.map(tc => ({
+        id: tc.id,
+        type: 'function',
+        function: { name: tc.name, arguments: tc.arguments },
+      }))
+    }
+    if (m.toolCallId) wire.tool_call_id = m.toolCallId
+    return wire
+  })
   const body: Record<string, unknown> = { messages: wireMessages }
+  if (options.tools?.length) body.tools = options.tools
   if (options.model) body.model = options.model
   if (options.reasoning) body.reasoning = options.reasoning
 
@@ -196,6 +210,7 @@ export async function streamAssistantChat(options: {
               content?: string
               reasoning_content?: string
               reasoning?: string
+              tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }>
             }
           }>
         }
@@ -215,8 +230,9 @@ export async function streamAssistantChat(options: {
               : typeof delta.reasoning === 'string'
                 ? delta.reasoning
                 : undefined
-          if (content || reasoning) {
-            options.onDelta({ content, reasoning })
+          const toolCalls = Array.isArray(delta.tool_calls) ? delta.tool_calls : undefined
+          if (content || reasoning || (toolCalls && toolCalls.length)) {
+            options.onDelta({ content, reasoning, toolCalls })
           }
         }
       } catch (err) {
@@ -345,8 +361,30 @@ export function fetchLogs(
   return apiCall<LogPage>(`/api/logs?${query.toString()}`, { signal })
 }
 
-export function clearLogs(): Promise<unknown> {
-  return apiCall('/api/logs', { method: 'DELETE' })
+export function clearLogs(options?: { level?: string }): Promise<unknown> {
+  const query = new URLSearchParams()
+  if (options?.level && options.level !== 'all') query.set('level', options.level)
+  else query.set('all', '1')
+  return apiCall(`/api/logs?${query.toString()}`, { method: 'DELETE' })
+}
+
+export type DebugTrafficEntry = {
+  id: string
+  ts?: number
+  captureMode?: string
+  url?: string
+  provider?: string
+  status?: number | null
+  requestHeaders?: unknown
+  requestBody?: unknown
+  responseHeaders?: unknown
+  responseBody?: unknown
+  truncated?: boolean
+  errorAttempts?: Array<Record<string, unknown>>
+}
+
+export function fetchDebugTraffic(id: string, signal?: AbortSignal): Promise<DebugTrafficEntry> {
+  return apiCall<DebugTrafficEntry>(`/api/debug/traffic?id=${encodeURIComponent(id)}`, { signal })
 }
 
 /* ─── 转发参数、存储、调试、密码 ─────────────────────────── */

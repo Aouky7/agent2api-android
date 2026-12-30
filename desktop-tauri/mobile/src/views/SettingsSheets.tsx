@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import {
   changePanelPassword,
   clearLogs,
@@ -49,6 +49,7 @@ import {
 } from '../ui/components'
 import { GlyphIcon } from '../ui/icons'
 import { PickerSheet, type PickerOption } from '../ui/pickers'
+import { RequestTrafficCard } from './RequestTrafficCard'
 
 /* ─── 1. 服务器管理抽屉 ──────────────────────────────────── */
 
@@ -527,6 +528,7 @@ export function RequestsSheet({ onClose }: { onClose: () => void }) {
         }
       >
         {selected ? (
+          <Fragment>
           <CommonCard>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <span style={{ fontSize: 14, fontWeight: 700 }}>请求详情</span>
@@ -602,6 +604,8 @@ export function RequestsSheet({ onClose }: { onClose: () => void }) {
               </div>
             ) : null}
           </CommonCard>
+          {selected?.id ? <RequestTrafficCard key={String(selected.id)} requestId={String(selected.id)} /> : null}
+          </Fragment>
         ) : entries.length === 0 ? (
           <EmptyBlock
             icon='activity'
@@ -778,6 +782,7 @@ export function LogsSheet({ onClose }: { onClose: () => void }) {
   const [level, setLevel] = useState<LogLevelFilter>('all')
   const [logs, setLogs] = useState<LogEntry[]>([])
   const [debugMode, setDebugMode] = useState<DebugModeLevel>('off')
+  const [confirmClear, setConfirmClear] = useState(false)
 
   const load = async (lvl = level) => {
     try {
@@ -847,7 +852,10 @@ export function LogsSheet({ onClose }: { onClose: () => void }) {
               }
             }}
           />
-          <ConnectedButtonGroup options={LOG_LEVELS} value={level} onChange={setLevel} />
+          <ConnectedButtonGroup options={LOG_LEVELS} value={level} onChange={next => { setLevel(next); setConfirmClear(false) }} />
+          <div style={{ fontSize: 11.5, color: 'var(--fc-text-tertiary)', marginTop: 8, lineHeight: 1.5 }}>
+            这里是文本事件摘要；开启调试模式后的完整请求头、响应头与报文体，请到「数据 → 请求日志 → 点开一条记录 → 原始报文」查看。
+          </div>
         </>
       }
       actions={
@@ -859,21 +867,24 @@ export function LogsSheet({ onClose }: { onClose: () => void }) {
           >
             刷新
           </button>
-          {logs.length > 0 ? (
+          {logs.length > 0 || level !== 'all' ? (
             <button
               type='button'
               className='fc-btn is-danger is-sm is-pill'
               onClick={async () => {
+                if (!confirmClear) { setConfirmClear(true); return }
                 try {
-                  await clearLogs()
+                  await clearLogs({ level })
                   setLogs([])
-                  store.toast('已清空运行日志', 'success')
+                  setConfirmClear(false)
+                  store.toast(level === 'all' ? '已清空全部运行日志' : `已清空 ${level} 级别运行日志`, 'success')
                 } catch (err) {
+                  setConfirmClear(false)
                   store.toast(err instanceof Error ? err.message : '清理失败', 'danger')
                 }
               }}
             >
-              清空
+              {confirmClear ? '确认清空' : (level === 'all' ? '清空全部' : '清空筛选')}
             </button>
           ) : null}
         </>
