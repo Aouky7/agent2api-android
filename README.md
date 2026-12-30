@@ -96,19 +96,6 @@ APK 里同时包含三样东西：
 
 反馈时请附：**App 版本号、手机型号、Android 版本、复现步骤、现象截图/日志**；凭证和对话内容请先打码。
 
-## 🔧 目录结构与构建
-
-| 路径 | 内容 |
-| --- | --- |
-| `android-local/` | APK 打包脚本与 Android 本地化实现说明（自编译网关二进制、`patch_manifest.py`、`build_apk.py`、`build-apk.sh`） |
-| `desktop-tauri/mobile/` | 手机端 App 源码（Capacitor + React + TypeScript） |
-| `desktop-tauri/ui/` | 完整 Web 管理面板（随 APK 打包进 `assets/ui`） |
-| `desktop-tauri/src-tauri/server/` | Rust 网关服务端源码（编译为 `libagent2api-server.so`） |
-| `docs/` | 上游开发文档、README 多语言版本、本仓库的 Android 测试指引 |
-
-APK 现在由 **GitHub Actions** 自动构建：推送 `v*-android.*` tag 或手动触发 [Android APK (Local Gateway)](https://github.com/Aouky7/agent2api-android/actions/workflows/android-apk.yml) 工作流，会编译 arm64 网关、构建前端、下载官方 Bun 运行时、打包签名 APK 与 `.sha256`，并在 tag 推送时自动创建/更新 GitHub Release。签名材料保存在仓库 Secrets，源码与离线打包脚本说明见 **[android-local/README.md](./android-local/README.md)**。  
-Android 版本分支的更新记录见 [Releases](https://github.com/Aouky7/agent2api-android/releases)。
-
 ## ⬆️ 上游与许可
 
 - 上游项目：[aimod-cc/Agent2API](https://github.com/aimod-cc/Agent2API)（同款 Rust 网关、Web 面板与插件生态）；上游原始 README 见 [docs/README.upstream.en.md](./docs/README.upstream.en.md)，中文文档见 [docs/README.zh-CN.md](./docs/README.zh-CN.md)。
