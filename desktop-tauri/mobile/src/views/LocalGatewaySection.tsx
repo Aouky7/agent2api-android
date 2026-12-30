@@ -82,7 +82,14 @@ export function LocalGatewaySection({ showHeader = true }: { showHeader?: boolea
     }
   }
 
-  const logs = status?.logs ?? []
+  // 防御性兜底：若桥接返回了非数组（例如旧版把 List 序列化成字符串），也绝不能崩溃卸载整棵树
+  const rawLogs: unknown = status?.logs
+  const logs: string[] = Array.isArray(rawLogs)
+    ? rawLogs.map(item => String(item))
+    : typeof rawLogs === 'string' && rawLogs.length > 0
+      ? rawLogs.replace(/^\[|\]$/g, '').split(/,\s*/).slice(0, 200)
+      : []
+  const logText = logs.join('\n').slice(-120_000)
 
   return (
     <>
@@ -188,7 +195,7 @@ export function LocalGatewaySection({ showHeader = true }: { showHeader?: boolea
                 color: 'var(--fc-text-secondary)',
               }}
             >
-              {logs.length > 0 ? logs.join('\n') : '（还没有日志）'}
+              {logs.length > 0 ? logText : '（还没有日志）'}
             </pre>
             <button
               type='button'

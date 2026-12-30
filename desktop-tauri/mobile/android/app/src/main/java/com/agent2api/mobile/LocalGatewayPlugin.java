@@ -12,6 +12,7 @@ import android.os.Build;
 import android.content.SharedPreferences;
 import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -83,7 +84,9 @@ public class LocalGatewayPlugin extends Plugin {
         ret.put("lastError", GatewayService.getLastError());
         ret.put("exitCode", GatewayService.getLastExitCode());
         ret.put("phase", GatewayService.getPhase());
-        ret.put("logs", GatewayService.getLogs());
+        // 必须包成 JSArray：AOSP org.json 不会把普通 List 序列化成 JSON 数组，
+        // 而是调用 List.toString() 变成字符串，导致前端 logs.join() 抛异常。
+        ret.put("logs", new JSArray(GatewayService.getLogs()));
         SharedPreferences sp = GatewayService.prefs(getContext());
         ret.put("lan", sp.getBoolean("lan", false));
         ret.put("autostart", sp.getBoolean("autostart", true));

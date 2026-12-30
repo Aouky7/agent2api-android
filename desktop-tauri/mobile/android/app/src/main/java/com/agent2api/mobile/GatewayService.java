@@ -68,6 +68,7 @@ public class GatewayService extends Service {
     /** 迁移包由本机临时 HTTP 服务提供（开发机/同设备 3081 端口）。 */
     private static final String MIGRATION_URL = "http://127.0.0.1:3081/agent2api-migrate.zip";
     private static final int MAX_LOGS = 200;
+    private static final int MAX_LOG_LINE_CHARS = 2000;
 
     private static final Object LOCK = new Object();
     private static final Deque<String> LOGS = new ArrayDeque<>();
@@ -132,7 +133,11 @@ public class GatewayService extends Service {
             while (LOGS.size() >= MAX_LOGS) {
                 LOGS.pollFirst();
             }
-            LOGS.addLast(line);
+            String text = line == null ? "" : line;
+            if (text.length() > MAX_LOG_LINE_CHARS) {
+                text = text.substring(0, MAX_LOG_LINE_CHARS) + " …(已截断)";
+            }
+            LOGS.addLast(text);
         }
     }
 

@@ -168,7 +168,9 @@ impl Context {
                 Ok(json!(match std::env::consts::OS {
                     "windows" => "win",
                     "macos" => "mac",
-                    "linux" => "linux",
+                    // Android 的内核也是 Linux；不要给插件返回 "other"，
+                    // 部分插件会把未识别的值原样写进 x-device-type / x-lscbd-platform 触发风控。
+                    "linux" | "android" => "linux",
                     _ => "other",
                 }))
             }
