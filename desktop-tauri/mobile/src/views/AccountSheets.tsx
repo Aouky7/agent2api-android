@@ -23,6 +23,7 @@ import {
   useUsageStore,
 } from '../core/usage-controller'
 import { store, useStore } from '../core/store'
+import { AccountProxyForm, proxySummaryText } from './AccountProxyEditor'
 import { BottomSheet, CommonCard, CommonSwitch, ListGroup, ListItem, SegmentedControl } from '../ui/components'
 import { PickerSheet, PickerTrigger, type PickerOption } from '../ui/pickers'
 import { GlyphIcon, ProviderAvatar } from '../ui/icons'
@@ -99,7 +100,6 @@ export function AccountDetailSheet({
   const [proxies, setProxies] = useState<ProxyPoolItem[]>([])
   const [busyAction, setBusyAction] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
-  const [proxyPickerOpen, setProxyPickerOpen] = useState(false)
   const [customProvider, setCustomProvider] = useState<CustomProviderSummary | null>(null)
   const [providerHeaders, setProviderHeaders] = useState<CustomHeaderRow[]>([])
   const [providerExtraBodyText, setProviderExtraBodyText] = useState('')
@@ -211,15 +211,6 @@ export function AccountDetailSheet({
   const limited = isAccountRateLimited(account)
   const balancePaused = isAccountBalancePaused(account)
   const enabled = account.enabled !== false
-  const proxySource = account.proxy?.config?.source || account.proxy?.source
-  const currentProxyId =
-    !account.proxy || proxySource === 'system'
-      ? 'system'
-      : proxySource === 'direct'
-        ? 'direct'
-        : proxySource === 'pool'
-          ? (account.proxy.config?.proxyId || account.proxy.id || 'custom')
-          : 'custom'
 
   return (
     <BottomSheet open title='账号详情' onClose={onClose}>
@@ -377,53 +368,21 @@ export function AccountDetailSheet({
           </button>
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
-          <span style={{ fontSize: 12, color: 'var(--fc-text-secondary)', fontWeight: 600 }}>
-            出站网络代理
-          </span>
-          <PickerTrigger
-            valueLabel={
-              currentProxyId === 'system'
-                ? '系统代理'
-                : currentProxyId === 'direct'
-                  ? '直连'
-                  : proxies.find(p => p.id === currentProxyId)?.name
-                    || account.proxy?.label
-                    || (() => {
-                      const hit = proxies.find(p => p.id === currentProxyId)
-                      return hit ? `${hit.protocol}://${hit.host}:${hit.port}` : currentProxyId
-                    })()
-            }
-            disabled={busyAction === 'proxy'}
-            onClick={() => setProxyPickerOpen(true)}
-            ariaLabel='出站网络代理'
-          />
-          <PickerSheet
-            open={proxyPickerOpen}
-            title='出站网络代理'
-            value={currentProxyId}
-            options={[
-              { value: 'system', label: '系统代理' },
-              { value: 'direct', label: '直连' },
-              ...proxies.map<PickerOption>(p => ({
-                value: p.id,
-                label: p.name || `${p.protocol}://${p.host}:${p.port}`,
-                subtitle: p.name ? `${p.protocol}://${p.host}:${p.port}` : undefined,
-              })),
-            ]}
-            onSelect={val => {
-              const proxyPayload =
-                val === 'system'
-                  ? null
-                  : val === 'direct'
-                    ? { source: 'direct' }
-                    : { source: 'pool', proxyId: val }
-              void runAction('proxy', async () => {
+        <div style={{ marginTop: 4 }}>
+          <div style={{ fontSize: 12, color: 'var(--fc-text-secondary)', fontWeight: 600 }}>出站网络代理</div>
+          <div style={{ fontSize: 11.5, color: 'var(--fc-text-tertiary)', marginTop: 2, marginBottom: 6 }}>
+            当前：{proxySummaryText(account.proxy, proxies)}
+          </div>
+          <AccountProxyForm
+            key={`proxy-${account.id}-${String(account.proxy ? JSON.stringify(account.proxy) : '')}`}
+            initialProxy={account.proxy}
+            busy={busyAction === 'proxy'}
+            onSubmit={async proxyPayload => {
+              await runAction('proxy', async () => {
                 await updateAccountPatch(account.id, { proxy: proxyPayload })
                 store.toast('已更新账号出站代理', 'success')
               })
             }}
-            onClose={() => setProxyPickerOpen(false)}
           />
         </div>
       </CommonCard>

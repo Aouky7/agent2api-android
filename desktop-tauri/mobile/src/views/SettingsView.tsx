@@ -1,39 +1,73 @@
 import { useState } from 'react'
 import { useBackLayer } from '../core/back-layers'
 import { t } from '../core/i18n'
-import { store, type SheetState, type TabId } from '../core/store'
-import { CommonScaffold, ListGroup, ListItem, SearchField } from '../ui/components'
+import { store, useStore, type SheetState, type TabId } from '../core/store'
+import { CommonScaffold, getTabMeta, ListGroup, ListItem, SearchField } from '../ui/components'
 import {
   SETTINGS_CATEGORIES,
   SETTINGS_SEARCH_INDEX,
   SUBPAGE_TITLES,
   getSettingsCategory,
 } from './settings-center/catalog'
-import { renderCategoryOverview, renderCategorySubPage } from './settings-center/SettingsCategoryViews'
+import {
+  FEATURE_TAB_ORDER,
+  FEATURE_TAB_TONES,
+  renderCategoryOverview,
+  renderCategorySubPage,
+} from './settings-center/SettingsCategoryViews'
+
+/** 收拢「账户～数据」等设置的虚拟目录 ID */
+const SETTINGS_MENU_ID = '__settings_menu'
 
 /**
- * 「设置」标签页 = 整个页面的原生设置中心。
- *
- * 三级整页导航（不再是弹窗或页面下半截的嵌入块）：
- *   1. 目录页：搜索框 + Web 设置式纯图标分类行（账户 / 通知 / 通用 / 显示 / 网关 /
- *      代理 / 安全 / 数据 / 功能导航 / 版本信息 / 关于与更新）；
- *   2. 分类页：点分类整页进入，顶栏带返回箭头，分类内各项就地交互或继续进入子页；
- *   3. 子页：整页打开具体设置（提示词规则、备份恢复、云同步等），返回回到所属分类。
- *
- * 原设置页的「网关 / 功能导航 / 外观与偏好 / 运行与计费 / 通知与安全 / 日志与数据 /
- * 应用」等分组功能已全部归入对应的分类，同一功能只保留一处入口。
+ * 底部「设置」Tab = 功能入口导航 + 收拢的设置目录。
+ * 外层直接平铺各功能页面入口（总览、对话、模型、路由、Key、账号、签到、定时任务、插件、自定义底栏），
+ * 账户、通知、通用、网关、数据等系统设置收进单独的「设置」一行里。
  */
 export function SettingsView({ active: _active = true }: { active?: boolean }) {
+  const { navTabs } = useStore()
   const [categoryId, setCategoryId] = useState<string | null>(null)
   const [page, setPage] = useState<string | null>(null)
   const [query, setQuery] = useState('')
+  const [enteredFromMenu, setEnteredFromMenu] = useState(false)
 
-  // Android 硬件返回键：子页 → 分类页 → 设置目录页（后注册的层先响应）
-  useBackLayer(Boolean(categoryId), () => {
-    setPage(null)
+  const goBack = () => {
+    if (page) {
+      setPage(null)
+      return
+    }
+    if (categoryId && categoryId !== SETTINGS_MENU_ID && enteredFromMenu) {
+      setCategoryId(SETTINGS_MENU_ID)
+      return
+    }
     setCategoryId(null)
-  })
-  useBackLayer(Boolean(page), () => setPage(null))
+  }
+
+  // Android 硬件返回键：子页 → 分类页（或设置目录）→ 外层功能页
+  useBackLayer(Boolean(categoryId || page), goBack)
+
+  if (categoryId === SETTINGS_MENU_ID && !page) {
+    return (
+      <CommonScaffold title={t('设置')} keepDockSpace onBack={() => setCategoryId(null)}>
+        <ListGroup>
+          {SETTINGS_CATEGORIES.filter(cat => cat.id !== 'navigation').map(cat => (
+            <ListItem
+              key={cat.id}
+              icon={cat.icon}
+              iconTone={cat.iconTone}
+              title={t(cat.label)}
+              chevron
+              onClick={() => {
+                setEnteredFromMenu(true)
+                setCategoryId(cat.id)
+                setPage(null)
+              }}
+            />
+          ))}
+        </ListGroup>
+      </CommonScaffold>
+    )
+  }
 
   if (categoryId) {
     const cat = getSettingsCategory(categoryId)
@@ -41,21 +75,11 @@ export function SettingsView({ active: _active = true }: { active?: boolean }) {
       <CommonScaffold
         title={page ? t(SUBPAGE_TITLES[page] || cat.label) : t(cat.label)}
         keepDockSpace
-        onBack={
-          page
-            ? () => setPage(null)
-            : () => {
-                setPage(null)
-                setCategoryId(null)
-              }
-        }
+        onBack={goBack}
       >
         {page
           ? renderCategorySubPage(page, cat, () => setPage(null))
-          : renderCategoryOverview(categoryId, setPage, () => {
-              setPage(null)
-              setCategoryId(null)
-            })}
+          : renderCategoryOverview(categoryId, setPage, goBack)}
       </CommonScaffold>
     )
   }
@@ -79,13 +103,14 @@ export function SettingsView({ active: _active = true }: { active?: boolean }) {
       store.openSheet({ kind: item.sheet } as SheetState)
       return
     }
+    setEnteredFromMenu(false)
     setCategoryId(item.categoryId)
     setPage(item.page ?? null)
   }
 
   return (
     <CommonScaffold title={t('设置')}>
-      <SearchField value={query} onChange={setQuery} placeholder={t('搜索设置…')} />
+      <SearchField value={query} onChange={setQuery} placeholder={t('搜索功能或设置…')} />
       {q ? (
         matches.length ? (
           <ListGroup>
@@ -106,25 +131,55 @@ export function SettingsView({ active: _active = true }: { active?: boolean }) {
           </ListGroup>
         ) : (
           <div style={{ padding: '10px 4px', fontSize: 12.5, color: 'var(--fc-text-secondary)' }}>
-            没有找到与「{query.trim()}」匹配的设置
+            没有找到与「{query.trim()}」匹配的项
           </div>
         )
       ) : (
-        <ListGroup>
-          {SETTINGS_CATEGORIES.map(cat => (
+        <>
+          <ListGroup>
+            {FEATURE_TAB_ORDER.map(id => {
+              const meta = getTabMeta(id)
+              const pinned = navTabs.includes(id)
+              return (
+                <ListItem
+                  key={id}
+                  icon={meta.icon}
+                  iconTone={FEATURE_TAB_TONES[id]}
+                  title={t(meta.label)}
+                  subtitle={t(meta.subtitle)}
+                  trailing={
+                    pinned ? <span style={{ fontSize: 11.5, color: 'var(--fc-text-tertiary)' }}>{t('底部栏')}</span> : undefined
+                  }
+                  chevron
+                  onClick={() => store.setTab(id)}
+                />
+              )
+            })}
             <ListItem
-              key={cat.id}
-              icon={cat.icon}
-              iconTone={cat.iconTone}
-              title={t(cat.label)}
+              icon='sliders'
+              iconTone='violet'
+              title={t('自定义底部导航栏')}
+              subtitle={t('已固定 {n} 项，调整顺序与标签', { n: navTabs.length })}
+              chevron
+              onClick={() => store.openSheet({ kind: 'nav-customizer' })}
+            />
+          </ListGroup>
+
+          <ListGroup>
+            <ListItem
+              icon='sliders'
+              iconTone='blue'
+              title={t('设置')}
+              subtitle={t('账户、通知、通用、显示、网关、代理、安全、数据与更新')}
               chevron
               onClick={() => {
-                setCategoryId(cat.id)
+                setEnteredFromMenu(true)
+                setCategoryId(SETTINGS_MENU_ID)
                 setPage(null)
               }}
             />
-          ))}
-        </ListGroup>
+          </ListGroup>
+        </>
       )}
     </CommonScaffold>
   )

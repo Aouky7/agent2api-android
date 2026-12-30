@@ -46,6 +46,7 @@ import {
   BatchQuotaBanner,
   GroupQuotaHeader,
 } from './MobileQuotaCard'
+import { AccountsBatchProxySheet } from './AccountProxyEditor'
 
 const PAGE_SIZE = 50
 const COLLAPSED_PROVIDERS_KEY = 'agent2api.mobile.accounts.collapsed'
@@ -126,6 +127,7 @@ export function AccountsView({ active = true }: { active?: boolean }) {
   const [keyword, setKeyword] = useState('')
   const [filters, setFilters] = useState<AccountFilters>(DEFAULT_ACCOUNT_FILTERS)
   const [filterOpen, setFilterOpen] = useState(false)
+  const [batchProxyOpen, setBatchProxyOpen] = useState(false)
   const [collapsed, setCollapsed] = useState<Set<string>>(() => loadCollapsedProviders())
   const [expandingProviders, setExpandingProviders] = useState<Set<string>>(() => new Set())
   const customLabelsRef = useRef<Map<string, string>>(new Map())
@@ -622,6 +624,16 @@ export function AccountsView({ active = true }: { active?: boolean }) {
         ) : null}
         <button
           type='button'
+          className='fc-filter-pill'
+          style={{ flex: 'none' }}
+          onClick={() => setBatchProxyOpen(true)}
+          title='批量修改账号出站代理'
+        >
+          <GlyphIcon name='globe' size={14} />
+          <span>{t('批量代理')}</span>
+        </button>
+        <button
+          type='button'
           className={`fc-filter-pill ${advCount > 0 ? 'is-active' : ''}`}
           style={{ flex: 'none' }}
           onClick={() => setFilterOpen(true)}
@@ -891,6 +903,7 @@ export function AccountsView({ active = true }: { active?: boolean }) {
         onReset={() => setFilters(DEFAULT_ACCOUNT_FILTERS)}
         onClose={() => setFilterOpen(false)}
       />
-    </CommonScaffold>
+          {batchProxyOpen ? <AccountsBatchProxySheet accounts={filtered} onClose={() => setBatchProxyOpen(false)} /> : null}
+</CommonScaffold>
   )
 }

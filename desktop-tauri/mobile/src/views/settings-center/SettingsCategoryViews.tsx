@@ -40,7 +40,7 @@ import {
   WebToolsSheet,
 } from '../web-settings/TuningSheets'
 
-const FEATURE_TAB_ORDER: readonly TabId[] = [
+export const FEATURE_TAB_ORDER: readonly TabId[] = [
   'dashboard',
   'chat',
   'models',
@@ -52,7 +52,7 @@ const FEATURE_TAB_ORDER: readonly TabId[] = [
   'plugins',
 ]
 
-const FEATURE_TAB_TONES: Partial<Record<TabId, IconTone>> = {
+export const FEATURE_TAB_TONES: Partial<Record<TabId, IconTone>> = {
   dashboard: 'blue',
   chat: 'blue',
   models: 'violet',

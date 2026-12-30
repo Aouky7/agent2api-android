@@ -64,9 +64,6 @@ public class GatewayService extends Service {
     private static final int NOTIFICATION_ID = 3065;
     private static final String PREFS = "agent2api_gateway";
     private static final String UI_STAMP = ".ui-stamp";
-    private static final String MIGRATION_MARKER = ".migration-v1";
-    /** 迁移包由本机临时 HTTP 服务提供（开发机/同设备 3081 端口）。 */
-    private static final String MIGRATION_URL = "http://127.0.0.1:3081/agent2api-migrate.zip";
     private static final int MAX_LOGS = 200;
     private static final int MAX_LOG_LINE_CHARS = 2000;
 
@@ -304,8 +301,6 @@ public class GatewayService extends Service {
         Thread starter = new Thread(() -> {
             final boolean lan = prefs(this).getBoolean("lan", false);
             final int p = prefs(this).getInt("port", 3066);
-            // 升级后首次启动：尝试导入旧网关的数据（账号、密钥、插件），成功后写标记不再重复
-            maybeImportMigration();
             String error = prepareUi();
             if (error != null) {
                 failStart("面板解压失败：" + error);
@@ -357,96 +352,7 @@ public class GatewayService extends Service {
         applyFloating(this);
     }
 
-    /**
-     * 从本机临时 HTTP 服务拉取旧网关的迁移包（agent2api-migrate.zip），解压到
-     * {filesDir}/agent2api。只做一次：成功后写 .migration-v1 标记；失败不写标记，
-     * 下次启动会再试，且不影响网关正常启动。
-     */
-    private void maybeImportMigration() {
-        File filesDir = getFilesDir();
-        File marker = new File(filesDir, MIGRATION_MARKER);
-        if (marker.exists()) {
-            return;
-        }
-        File home = new File(filesDir, "agent2api");
-        File zipFile = new File(filesDir, "migrate.zip");
-        HttpURLConnection conn = null;
-        try {
-            URL url = new URL(MIGRATION_URL);
-            conn = (HttpURLConnection) url.openConnection();
-            conn.setConnectTimeout(3000);
-            conn.setReadTimeout(120000);
-            conn.setRequestMethod("GET");
-            int code = conn.getResponseCode();
-            if (code != 200) {
-                log("[service] 迁移包不可用：HTTP " + code);
-                return;
-            }
-            try (InputStream in = conn.getInputStream();
-                 FileOutputStream out = new FileOutputStream(zipFile)) {
-                byte[] buf = new byte[64 * 1024];
-                int n;
-                while ((n = in.read(buf)) > 0) {
-                    out.write(buf, 0, n);
-                }
-            }
-            // 清掉旧的数据库与插件目录，避免与迁移数据混用
-            for (String name : new String[]{"agent2api.db", "agent2api.db-wal", "agent2api.db-shm",
-                    "plugins", "script-plugins", "runtimes"}) {
-                deleteRecursively(new File(home, name));
-            }
-            if (!home.exists() && !home.mkdirs()) {
-                throw new IOException("无法创建数据目录 " + home);
-            }
-            int count = 0;
-            try (ZipInputStream zin = new ZipInputStream(
-                    new BufferedInputStream(new FileInputStream(zipFile)))) {
-                ZipEntry entry;
-                byte[] buf = new byte[64 * 1024];
-                while ((entry = zin.getNextEntry()) != null) {
-                    String name = entry.getName();
-                    if (name.startsWith("/") || name.contains("..")) {
-                        continue;
-                    }
-                    File target = new File(home, name);
-                    if (entry.isDirectory()) {
-                        //noinspection ResultOfMethodCallIgnored
-                        target.mkdirs();
-                        continue;
-                    }
-                    File parent = target.getParentFile();
-                    if (parent != null && !parent.exists()) {
-                        //noinspection ResultOfMethodCallIgnored
-                        parent.mkdirs();
-                    }
-                    try (FileOutputStream fo = new FileOutputStream(target)) {
-                        int n;
-                        while ((n = zin.read(buf)) > 0) {
-                            fo.write(buf, 0, n);
-                        }
-                    }
-                    if (name.startsWith("runtimes/") || name.startsWith("script-plugins/")) {
-                        //noinspection ResultOfMethodCallIgnored
-                        target.setExecutable(true, false);
-                    }
-                    count++;
-                }
-            }
-            //noinspection ResultOfMethodCallIgnored
-            zipFile.delete();
-            //noinspection ResultOfMethodCallIgnored
-            marker.createNewFile();
-            log("[service] 迁移数据导入完成：共 " + count + " 个文件（旧网关的账号/密钥/插件）");
-        } catch (Exception e) {
-            //noinspection ResultOfMethodCallIgnored
-            zipFile.delete();
-            log("[service] 迁移数据导入失败（下次启动会重试）：" + e);
-        } finally {
-            if (conn != null) {
-                conn.disconnect();
-            }
-        }
-    }
+
 
     /** 升级/重装时旧版本留下的网关子进程可能还占着端口：按二进制路径找出并结束它。 */
     private void killStaleGateways(File binary) {
