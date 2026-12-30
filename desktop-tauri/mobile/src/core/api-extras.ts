@@ -329,7 +329,7 @@ export function fetchRequestDetail(
 }
 
 export function clearRequests(mode: 'raw' | 'all' = 'all'): Promise<unknown> {
-  return apiCall(`/api/stats/requests?mode=${mode}`, { method: 'DELETE' })
+  return apiCall(`/api/stats/requests?mode=${mode}&all=1`, { method: 'DELETE' })
 }
 
 export type LogEntry = {

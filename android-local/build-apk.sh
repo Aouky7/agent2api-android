@@ -46,7 +46,8 @@ done
 mkdir -p "$BUILD"
 
 echo "== 1/6 构建移动端网页界面（npm run build:native）"
-(cd "$MOBILE" && npm run build:native)
+# 将 RELEASE_TAG 版本注入 Web 层 __APP_VERSION__，避免「关于」显示 package.json 的上游版本号
+(cd "$MOBILE" && APP_VERSION_OVERRIDE="${APK_VERSION:-}" npm run build:native)
 echo "== 2/6 同步 Capacitor 工程（npx cap sync android）"
 (cd "$MOBILE" && npx cap sync android)
 

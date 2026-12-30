@@ -174,8 +174,9 @@ export default defineConfig(({ mode }) => {
     },
     define: {
       'process.env.NODE_ENV': JSON.stringify('production'),
-      // 构建期注入版本号：避免运行期再去请求 package.json（APK 里根本没有它）
-      __APP_VERSION__: JSON.stringify(pkgVersion),
+      // 构建期注入版本号：避免运行期再去请求 package.json（APK 里根本没有它）；
+      // APK 打包脚本传 APP_VERSION_OVERRIDE（= RELEASE_TAG 去掉 v），与 AndroidManifest versionName 保持一致。
+      __APP_VERSION__: JSON.stringify((process.env.APP_VERSION_OVERRIDE || '').trim() || pkgVersion),
     },
     build: {
       outDir: apk ? 'android-www' : '../ui/m',

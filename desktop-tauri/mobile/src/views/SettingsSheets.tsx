@@ -291,6 +291,7 @@ export function RequestsSheet({ onClose }: { onClose: () => void }) {
   const [entries, setEntries] = useState<RequestRow[]>([])
   const [matchedTotal, setMatchedTotal] = useState<number>(0)
   const [selected, setSelected] = useState<RequestRow | null>(null)
+  const [confirmClearReq, setConfirmClearReq] = useState(false)
   const [busy, setBusy] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
 
@@ -409,15 +410,21 @@ export function RequestsSheet({ onClose }: { onClose: () => void }) {
   }
 
   const handleClear = async () => {
+    if (!confirmClearReq) { setConfirmClearReq(true); return }
+    setBusy(true)
     try {
       await clearRequests('all')
       setEntries([])
       setMatchedTotal(0)
       setSelected(null)
+      setConfirmClearReq(false)
       void loadFilters()
-      store.toast('已清空请求日志', 'success')
+      store.toast('已清空全部请求日志', 'success')
     } catch (err) {
+      setConfirmClearReq(false)
       store.toast(err instanceof Error ? err.message : '清理失败', 'danger')
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -518,9 +525,9 @@ export function RequestsSheet({ onClose }: { onClose: () => void }) {
                 <button
                   type='button'
                   className='fc-btn is-danger is-sm is-pill'
-                  onClick={handleClear}
+                  onClick={() => void handleClear()}
                 >
-                  清空
+                  {confirmClearReq ? '确认清空全部' : '清空全部'}
                 </button>
               ) : null}
             </>
