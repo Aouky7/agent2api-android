@@ -183,7 +183,7 @@ MainActivity（官方 dex）
 
 ```bash
 cd android-local
-RELEASE_TAG=v3.8.0-android.5 ./build-apk.sh
+RELEASE_TAG=v3.8.0-android.6 ./build-apk.sh
 # 产物：android-local/build/Agent2API-LocalGateway-3.7.9-android.26-arm64.apk (+ .sha256)
 ```
 
@@ -553,3 +553,9 @@ App「模型」页从简单列表整体重做，与 Web「模型管理」功能�
 - **原始报文卡片**：请求详情新增 `RequestTrafficCard`，拉取 `GET /api/debug/traffic?id=` 展示上游请求/响应头与体、错误尝试切换与复制。
 - **对话只读工具**：新增 `core/assistant-tools.ts`（7 只只读工具，按助手配置勾选过滤、结果截断与凭据脱敏），`streamAssistantChat` 支持 `tools` 与 `tool_calls` 透传，`ChatView` 支持最多 5 轮工具循环。
 - **版本**：`versionName = 3.8.0-android.5`，`versionCode = 308005`；无 Rust 改动。
+
+
+## 对话助手设置面板（v3.8.0-android.6 起）
+
+- 新增 `AssistantSettingsSheet`，在对话页右上角滑杆按钮打开；通过 `fetchAssistantConfig` / `saveAssistantConfig` 读写模型、思考档位、权限模式、系统提示词与 21 只工具勾选（App 对话执行 7 只只读工具，其余供 Web 助手）。
+- **版本**：`versionName = 3.8.0-android.6`，`versionCode = 308006`；无 Rust 改动。
