@@ -183,7 +183,7 @@ MainActivity（官方 dex）
 
 ```bash
 cd android-local
-RELEASE_TAG=v3.8.0-android.1 ./build-apk.sh
+RELEASE_TAG=v3.8.0-android.2 ./build-apk.sh
 # 产物：android-local/build/Agent2API-LocalGateway-3.7.9-android.26-arm64.apk (+ .sha256)
 ```
 
@@ -523,7 +523,7 @@ App「模型」页从简单列表整体重做，与 Web「模型管理」功能�
 - **背景**：`agent2api.dev` 主站被限速（实测 1.3MB 包 90 秒只下 230KB，CDN 3.1 秒；Magpie 2.7KB 包官网 33 秒，GitHub raw 0.9 秒）。
 - **版本**：`versionName = 3.7.8-android.25`，`versionCode = 307105`。
 
-## 上游 3.7.9 跟进与 3.8 定制增强（v3.8.0-android.1 起）
+## 上游 3.7.9 跟进与 3.8 定制增强（v3.8.0-android.2 起）
 
 - **基线升级**：合并上游 `v3.7.9`（GitHub Copilot 订阅内置提供商、16 款预置模板、主力满载策略、路由组别名成员与速度档位、手机端模型指纹检测与测试 Key 选择、10 款签到验证码、OpenRouter 余额、插件更新中心等）。
 - **自定义视图移植**：本分支总览 / 模型 / 路由 / 设置中心保留自身结构；`busyPolicy`（主力满载）与别名候选标记已移植进 `ProfileEditor` / `RouteGroupEditor`，设置中心「关于」与搜索索引补「插件批量更新与自动更新」入口。
