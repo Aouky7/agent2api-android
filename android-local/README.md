@@ -183,7 +183,7 @@ MainActivity（官方 dex）
 
 ```bash
 cd android-local
-RELEASE_TAG=v3.8.0-android.3 ./build-apk.sh
+RELEASE_TAG=v3.8.0-android.4 ./build-apk.sh
 # 产物：android-local/build/Agent2API-LocalGateway-3.7.9-android.26-arm64.apk (+ .sha256)
 ```
 
@@ -538,3 +538,10 @@ App「模型」页从简单列表整体重做，与 Web「模型管理」功能�
 - **IP 白名单**：新增 `IpWhitelistSheet`（`/api/panel/ip-whitelist`），接入账户分类。
 - **关键词替换规则**：新增 `SanitizeRulesSheet`（`/api/sanitize` GET/PUT 词表与范围编辑），接入安全分类。
 - **版本**：`versionName = 3.8.0-android.3`，`versionCode = 308003`；无 Rust 改动。
+
+
+## 跟进上游 3.7.10（v3.8.0-android.4 起）
+
+- 合并上游 `v3.7.10`（客户端自定义思考档位保留与关闭思考档位兼容修复、Magpie 官方与推荐分类合并）。
+- 自定义插件页同步去掉「Magpie 推荐」子筛选项，推荐条目归入「Magpie 官方」计数与筛选。
+- **版本**：`versionName = 3.8.0-android.4`，`versionCode = 308004`；服务端网关二进制按合并后代码重新交叉编译。
