@@ -31,6 +31,7 @@ import {
   TonalIconButton,
 } from '../ui/components'
 import { GlyphIcon, ProviderAvatar } from '../ui/icons'
+import { AssistantSettingsSheet } from './AssistantSettingsSheet'
 
 const QUICK_PROMPTS = [
   '你好，请用一句话介绍你自己并确认当前连通状态',
@@ -57,6 +58,7 @@ export function ChatView({ active = true }: { active?: boolean }) {
   const [streaming, setStreaming] = useState(false)
 
   const [pickerSheet, setPickerSheet] = useState<'history' | 'model' | 'key' | null>(null)
+  const [assistantSettingsOpen, setAssistantSettingsOpen] = useState(false)
   const [historyList, setHistoryList] = useState<AssistantSessionSummary[]>([])
   const [modelSearch, setModelSearch] = useState('')
 
@@ -287,6 +289,7 @@ export function ChatView({ active = true }: { active?: boolean }) {
       noScrollPadding
       actions={
         <>
+          <TonalIconButton icon='sliders' onClick={() => setAssistantSettingsOpen(true)} title='助手设置' />
           <TonalIconButton icon='history' onClick={openHistory} title='历史会话' />
           <TonalIconButton icon='plus' label='新对话' primary onClick={startNewChat} />
         </>
@@ -579,7 +582,13 @@ export function ChatView({ active = true }: { active?: boolean }) {
       </div>
 
       {/* 历史会话抽屉 */}
-      <BottomSheet
+            {assistantSettingsOpen ? (
+        <AssistantSettingsSheet
+          modelOptions={models.filter(m => m.enabled !== false).map(m => m.id).filter(Boolean) as string[]}
+          onClose={() => setAssistantSettingsOpen(false)}
+        />
+      ) : null}
+<BottomSheet
         open={pickerSheet === 'history'}
         title='历史对话'
         onClose={() => setPickerSheet(null)}
