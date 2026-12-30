@@ -50,7 +50,7 @@ export function SettingsView({ active: _active = true }: { active?: boolean }) {
     return (
       <CommonScaffold title={t('设置')} keepDockSpace onBack={() => setCategoryId(null)}>
         <ListGroup>
-          {SETTINGS_CATEGORIES.filter(cat => cat.id !== 'navigation').map(cat => (
+          {SETTINGS_CATEGORIES.filter(cat => !['navigation', 'system', 'about'].includes(cat.id)).map(cat => (
             <ListItem
               key={cat.id}
               icon={cat.icon}
@@ -170,7 +170,7 @@ export function SettingsView({ active: _active = true }: { active?: boolean }) {
               icon='sliders'
               iconTone='blue'
               title={t('设置')}
-              subtitle={t('账户、通知、通用、显示、网关、代理、安全、数据与更新')}
+              subtitle={t('账户、通知、通用、显示、网关、代理、安全与数据')}
               chevron
               onClick={() => {
                 setEnteredFromMenu(true)
@@ -178,6 +178,23 @@ export function SettingsView({ active: _active = true }: { active?: boolean }) {
                 setPage(null)
               }}
             />
+          </ListGroup>
+
+          <ListGroup>
+            {SETTINGS_CATEGORIES.filter(cat => cat.id === 'system' || cat.id === 'about').map(cat => (
+              <ListItem
+                key={cat.id}
+                icon={cat.icon}
+                iconTone={cat.iconTone}
+                title={t(cat.label)}
+                chevron
+                onClick={() => {
+                  setEnteredFromMenu(false)
+                  setCategoryId(cat.id)
+                  setPage(null)
+                }}
+              />
+            ))}
           </ListGroup>
         </>
       )}
