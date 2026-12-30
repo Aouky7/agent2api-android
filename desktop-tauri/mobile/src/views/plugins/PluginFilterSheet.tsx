@@ -100,7 +100,6 @@ export function PluginFilterSheet({
         <Section title={t('Magpie 来源分级')}>
           <Chip active={magpieTier === 'all'} label={t('全部')} count={counts.magpie} onClick={() => onMagpieTierChange('all')} />
           <Chip active={magpieTier === 'official'} label={t('Magpie 官方')} count={counts.magpieOfficial} onClick={() => onMagpieTierChange('official')} />
-          <Chip active={magpieTier === 'recommended'} label={t('Magpie 推荐')} count={counts.magpieRecommended} onClick={() => onMagpieTierChange('recommended')} />
           <Chip active={magpieTier === 'community'} label={t('Magpie 社区')} count={counts.magpieCommunity} onClick={() => onMagpieTierChange('community')} />
         </Section>
       ) : null}

@@ -178,8 +178,7 @@ function scriptLabel(item: ScriptRecommendation): string {
 }
 
 function scriptStoreSourceKind(item: ScriptRecommendation): string {
-  if (item.publisher === 'official' || item.magpieOfficial) return 'magpie_official'
-  if (item.publisher === 'recommended' || item.magpieRecommended) return 'magpie_recommended'
+  if (item.publisher === 'official' || item.magpieOfficial || item.publisher === 'recommended' || item.magpieRecommended) return 'magpie_official'
   return 'magpie_community'
 }
 
@@ -1499,7 +1498,6 @@ export function PluginsView({ active = true }: { active?: boolean }) {
       const chips: Array<{ id: MagpieTier; label: string; count: number }> = [
         { id: 'all', label: t('全部'), count: sourceCounts.magpie },
         { id: 'official', label: t('Magpie 官方'), count: sourceCounts.magpieOfficial },
-        { id: 'recommended', label: t('Magpie 推荐'), count: sourceCounts.magpieRecommended },
         { id: 'community', label: t('Magpie 社区'), count: sourceCounts.magpieCommunity },
       ]
       return (

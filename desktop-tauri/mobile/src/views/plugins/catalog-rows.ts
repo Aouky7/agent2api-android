@@ -152,8 +152,8 @@ function storeSourceLabel(item: PluginStoreItem): string {
 
 function scriptBucket(item: ScriptPackage | ScriptRecommendation): CatalogBucket {
   const publisher = scriptPublisher(item)
+  // scriptPublisher 已将 recommended 归一为 official（上游 v3.7.10 合并官方与推荐分类）
   if (publisher === 'official') return 'magpie_official'
-  if (publisher === 'recommended') return 'magpie_recommended'
   return 'magpie_community'
 }
 
