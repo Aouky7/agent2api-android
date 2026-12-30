@@ -30,7 +30,8 @@ import { LocalGatewayRows } from '../LocalGatewayRows'
 import { BackupRestorePanel, CloudSyncPanel } from './BackupCloudPanels'
 import { ProxyPoolPanel } from './ProxyPoolPanel'
 import type { SettingsCatMeta, SettingsSheetTarget } from './catalog'
-import { IpBlacklistSheet, UsernameSheet } from '../web-settings/AccessSecuritySheets'
+import { IpBlacklistSheet, IpWhitelistSheet, UsernameSheet } from '../web-settings/AccessSecuritySheets'
+import { SanitizeRulesSheet } from '../web-settings/SanitizeRulesSheet'
 import { ClientIdentificationSheet, PromptRulesSheet } from '../web-settings/RuleSheets'
 import {
   ImageCompressSheet,
@@ -125,7 +126,7 @@ export function renderCategoryOverview(
     case 'proxy':
       return <ProxyPoolPanel />
     case 'security':
-      return <SecurityOverview />
+      return <SecurityOverview setPage={setPage} />
     case 'data':
       return <DataOverview setPage={setPage} />
     case 'navigation':
@@ -146,6 +147,10 @@ export function renderCategorySubPage(page: string, cat: SettingsCatMeta, back: 
       return <UsernameSheet embedded onClose={back} />
     case 'ip-blacklist':
       return <IpBlacklistSheet embedded onClose={back} />
+    case 'ip-whitelist':
+      return <IpWhitelistSheet embedded onClose={back} />
+    case 'sanitize-rules':
+      return <SanitizeRulesSheet embedded onClose={back} />
     case 'queue':
       return <QueueSheet embedded onClose={back} />
     case 'keepalive':
@@ -235,6 +240,7 @@ function AccountOverview({ setPage }: { setPage: (p: string) => void }) {
         />
       ) : null}
       <SubEntry icon='shield' tone='green' title='登录保护与 IP 黑名单' subtitle='防爆破阈值与封禁列表' onClick={() => setPage('ip-blacklist')} />
+      <SubEntry icon='shield' tone='blue' title='IP 白名单' subtitle='按来源 IP / CIDR 放行接口访问' onClick={() => setPage('ip-whitelist')} />
       <ListItem
         icon='logout'
         iconTone='rose'
@@ -412,7 +418,7 @@ function GatewayOverview({ setPage }: { setPage: (p: string) => void }) {
   )
 }
 
-function SecurityOverview() {
+function SecurityOverview({ setPage }: { setPage: (p: string) => void }) {
   const [bundle, setBundle] = useState<ForwardingBundle | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -487,6 +493,7 @@ function SecurityOverview() {
         subtitle='按词表替换或删除出站请求中的指定文本'
         trailing={<CommonSwitch checked={bundle.sanitize} disabled={busy} onChange={next => void toggleCompat('sanitize', 'sanitize', next)} />}
       />
+      <SubEntry icon='edit' tone='violet' title='关键词替换词表与规则' subtitle='编辑替换词表、匹配方式与作用提供商范围' onClick={() => setPage('sanitize-rules')} />
       <ListItem
         icon='globe'
         iconTone='green'

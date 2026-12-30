@@ -377,3 +377,79 @@ export function clientConfigError(config: ClientSettings, view: ClientIdentifica
   }
   return ''
 }
+/* ─── IP 白名单 /api/panel/ip-whitelist ─────────────────── */
+
+export type IpWhitelistSettings = {
+  enabled: boolean
+  scope: 'all' | 'panel' | 'gateway'
+  exemptLoopback: boolean
+}
+
+export type IpWhitelistEntry = {
+  cidr: string
+  note?: string
+  createdAt?: number
+}
+
+export type IpWhitelistSnapshot = {
+  settings: IpWhitelistSettings
+  entries: IpWhitelistEntry[]
+  envEntries: string[]
+  envDisabled: boolean
+  clientIp?: string | null
+}
+
+export const fetchIpWhitelist = (signal?: AbortSignal) =>
+  apiCall<IpWhitelistSnapshot>('/api/panel/ip-whitelist', { signal })
+export const saveIpWhitelistSettings = (patch: Partial<IpWhitelistSettings>) =>
+  apiCall<IpWhitelistSnapshot>('/api/panel/ip-whitelist/settings', { method: 'PUT', body: patch })
+export const addIpWhitelistEntry = (payload: { cidr: string; note?: string }) =>
+  apiCall<IpWhitelistSnapshot>('/api/panel/ip-whitelist/add', { method: 'POST', body: payload })
+export const removeIpWhitelistEntry = (cidr: string) =>
+  apiCall<IpWhitelistSnapshot>('/api/panel/ip-whitelist/remove', { method: 'POST', body: { cidr } })
+export const clearIpWhitelist = () =>
+  apiCall<IpWhitelistSnapshot>('/api/panel/ip-whitelist/clear', { method: 'POST', body: {} })
+
+/* ─── 关键词替换（指纹清洗）规则 /api/sanitize ───────────── */
+
+export type SanitizeRule = {
+  id: string
+  name: string
+  enabled: boolean
+  matchType: 'literal' | 'regex'
+  pattern: string
+  replacement: string
+  repeat: boolean
+  roles?: string[]
+}
+
+export type SanitizeServerState = {
+  sanitizeBlacklistFingerprints: boolean
+  sanitizeToolDescriptions?: boolean
+  sanitizeFingerprintRules: SanitizeRule[]
+  sanitizeFingerprintProviders: string[]
+  defaultRules?: SanitizeRule[]
+  defaultProviders?: string[]
+  customRules?: boolean
+  saved?: boolean
+  providerOptions?: Array<{ id: string; label: string }>
+  roleOptions?: string[]
+  limits?: {
+    maxRules?: number
+    maxNameChars?: number
+    maxPatternChars?: number
+    maxReplacementChars?: number
+  }
+}
+
+export type SanitizeSavePatch = {
+  sanitizeBlacklistFingerprints?: boolean
+  sanitizeToolDescriptions?: boolean
+  sanitizeFingerprintRules?: SanitizeRule[] | null
+  sanitizeFingerprintProviders?: string[] | null
+}
+
+export const fetchSanitizeState = (signal?: AbortSignal) =>
+  apiCall<SanitizeServerState>('/api/sanitize', { signal })
+export const saveSanitizeState = (patch: SanitizeSavePatch) =>
+  apiCall<SanitizeServerState>('/api/sanitize', { method: 'PUT', body: patch })

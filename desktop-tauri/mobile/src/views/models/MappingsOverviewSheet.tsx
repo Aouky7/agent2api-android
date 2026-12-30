@@ -25,6 +25,7 @@ type UnifiedMapRow = {
   provider: string
   enabled: boolean
   reasoning: string
+  serviceTier: string
   isDefault: boolean
   dangling: boolean
 }
@@ -38,6 +39,7 @@ export function MappingsOverviewSheet({ onClose }: { onClose: () => void }) {
   const [alias, setAlias] = useState('')
   const [target, setTarget] = useState('')
   const [providerId, setProviderId] = useState('')
+  const [addTier, setAddTier] = useState('')
   const [busy, setBusy] = useState(false)
   const [confirmRemove, setConfirmRemove] = useState<UnifiedMapRow | null>(null)
   const [confirmCleanAll, setConfirmCleanAll] = useState(false)
@@ -75,6 +77,7 @@ export function MappingsOverviewSheet({ onClose }: { onClose: () => void }) {
         provider: m.provider || '',
         enabled: m.enabled !== false,
         reasoning: m.reasoning || '',
+        serviceTier: String((m as { serviceTier?: string }).serviceTier || ''),
         isDefault: Boolean(m.isDefault) || exactId(m.alias, m.target),
         dangling: Boolean(m.dangling),
       })
@@ -88,6 +91,7 @@ export function MappingsOverviewSheet({ onClose }: { onClose: () => void }) {
           provider: String(cp.id),
           enabled: m.enabled !== false,
           reasoning: m.reasoning || '',
+          serviceTier: m.serviceTier || '',
           isDefault: false,
           dangling: false,
         })
@@ -145,12 +149,13 @@ export function MappingsOverviewSheet({ onClose }: { onClose: () => void }) {
           if (d.mappings.some(m => exactId(m.alias, a) && sameId(m.target, canonical))) {
             throw new Error('该映射已存在')
           }
-          d.mappings.push({ alias: a, target: canonical, enabled: true, reasoning: '' })
+          d.mappings.push({ alias: a, target: canonical, enabled: true, reasoning: '', ...(addTier ? { serviceTier: addTier } : {}) })
         })
       } else {
         await saveModelMapping({ alias: a, target: tg, provider: providerId, enabled: true, create: true })
       }
       setAlias('')
+      setAddTier('')
       store.toast(t('已添加映射并同步到 /v1/models'), 'success')
       await reload()
       void store.refresh(true)
@@ -174,6 +179,23 @@ export function MappingsOverviewSheet({ onClose }: { onClose: () => void }) {
       await reload()
     } catch (err) {
       store.toast(err instanceof Error ? err.message : t('切换失败'), 'danger')
+    }
+  }
+
+  const handleChangeTier = async (r: UnifiedMapRow, next: string) => {
+    try {
+      await writeCustomMappingChange(r.provider, d => {
+        const m = d.mappings.find(item => exactId(item.alias, r.alias) && sameId(item.target, r.target))
+        if (m) {
+          if (next) m.serviceTier = next
+          else delete m.serviceTier
+        }
+      })
+      store.toast(t('已更新速度档位'), 'success')
+      await reload()
+      void store.refresh(true)
+    } catch (err) {
+      store.toast(err instanceof Error ? err.message : t('保存失败'), 'danger')
     }
   }
 
@@ -279,6 +301,21 @@ export function MappingsOverviewSheet({ onClose }: { onClose: () => void }) {
               onSelect={setProviderId}
             />
           </div>
+          {isCustomProviderId(providerId) ? (
+            <div className='mm-field'>
+              <span className='mm-label'>{t('速度档位（自定义模型）')}</span>
+              <InlinePicker
+                value={addTier}
+                options={[
+                  { value: '', label: t('不覆盖（跟随客户端）') },
+                  { value: 'priority', label: t('快速 (Fast)') },
+                  { value: 'ultrafast', label: t('超高速 (Ultrafast)') },
+                ]}
+                title={t('选择速度档位')}
+                onSelect={setAddTier}
+              />
+            </div>
+          ) : null}
           <button type='button' className='fc-btn is-primary' disabled={!alias.trim() || !target.trim() || !providerId || busy} onClick={() => void handleAdd()}>
             <GlyphIcon name='plus' size={15} />
             <span>{t('添加映射')}</span>
@@ -323,6 +360,20 @@ export function MappingsOverviewSheet({ onClose }: { onClose: () => void }) {
                 <div className='mm-hint' style={{ marginTop: 3 }}>
                   {providerDisplayName(r.provider)}{r.reasoning ? ` · 思考 ${r.reasoning}` : ''}
                 </div>
+                  {isCustomProviderId(r.provider) ? (
+                    <div style={{ marginTop: 6, maxWidth: 240 }}>
+                      <InlinePicker
+                        value={r.serviceTier}
+                        options={[
+                          { value: '', label: t('速度档位：不覆盖') },
+                          { value: 'priority', label: t('速度档位：快速 Fast') },
+                          { value: 'ultrafast', label: t('速度档位：超高速 Ultrafast') },
+                        ]}
+                        title={t('速度档位（对 Responses 协议模型生效）')}
+                        onSelect={next => void handleChangeTier(r, next)}
+                      />
+                    </div>
+                  ) : null}
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 'none' }}>
                 {!r.dangling ? <CommonSwitch checked={r.enabled} onChange={next => void handleToggle(r, next)} /> : null}

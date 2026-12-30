@@ -3,13 +3,21 @@ import {
   banIpAddress,
   changePanelUsername,
   fetchIpBlacklist,
+  fetchIpWhitelist,
   saveIpBlacklistSettings,
+  saveIpWhitelistSettings,
+  addIpWhitelistEntry,
+  removeIpWhitelistEntry,
+  clearIpWhitelist,
   unbanIpAddress,
   type IpBanScope,
   type IpBlacklistSettings,
   type IpBlacklistSnapshot,
+  type IpWhitelistSettings,
+  type IpWhitelistSnapshot,
 } from '../../core/api-web-settings'
 import { store, useStore } from '../../core/store'
+import { InlinePicker } from '../models/shared'
 import { CommonCard, CommonSwitch, ListGroup, ListItem, SectionHeader, SegmentedControl, TonalChip } from '../../ui/components'
 import { SheetFooterButton, SheetLoadState, SheetShell, parseIntInRange, useSheetData } from './shared'
 
@@ -360,6 +368,206 @@ export function UsernameSheet({ onClose, embedded = false }: { onClose: () => vo
           />
         </div>
       </CommonCard>
+    </SheetShell>
+  )
+}
+
+/* ─── IP 白名单 ─────────────────────────────────────────── */
+
+export function IpWhitelistSheet({ onClose, embedded = false }: { onClose: () => void; embedded?: boolean }) {
+  const { data, setData, loading, error, reload } = useSheetData<IpWhitelistSnapshot>(fetchIpWhitelist)
+  const [busy, setBusy] = useState(false)
+  const [cidr, setCidr] = useState('')
+  const [note, setNote] = useState('')
+  const [confirmClear, setConfirmClear] = useState(false)
+
+  const updateSetting = async (patch: Partial<IpWhitelistSettings>) => {
+    if (!data || busy) return
+    const prev = data
+    setData({ ...data, settings: { ...data.settings, ...patch } })
+    setBusy(true)
+    try {
+      setData(await saveIpWhitelistSettings(patch))
+      store.toast('IP 白名单设置已保存', 'success')
+    } catch (e) {
+      setData(prev)
+      store.toast(errText(e), 'danger')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const doAdd = async (raw?: string) => {
+    if (!data || busy) return
+    const value = (raw ?? cidr).trim()
+    if (!value) {
+      store.toast('请输入 IP 或 CIDR 网段（如 192.168.1.0/24）', 'danger')
+      return
+    }
+    setBusy(true)
+    try {
+      setData(await addIpWhitelistEntry({ cidr: value, note: note.trim() || undefined }))
+      if (!raw) { setCidr(''); setNote('') }
+      store.toast(`已加入白名单：${value}`, 'success')
+    } catch (e) {
+      store.toast(errText(e), 'danger')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const doRemove = async (item: string) => {
+    if (busy) return
+    setBusy(true)
+    try {
+      setData(await removeIpWhitelistEntry(item))
+      store.toast(`已移除白名单：${item}`, 'success')
+    } catch (e) {
+      store.toast(errText(e), 'danger')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const doClear = async () => {
+    if (busy) return
+    if (!confirmClear) { setConfirmClear(true); return }
+    setBusy(true)
+    try {
+      setData(await clearIpWhitelist())
+      setConfirmClear(false)
+      store.toast('已清空手动白名单', 'success')
+    } catch (e) {
+      store.toast(errText(e), 'danger')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const s = data?.settings
+  return (
+    <SheetShell
+      embedded={embedded}
+      title='IP 白名单'
+      onClose={onClose}
+    >
+      {data && s ? (
+        <>
+          <CommonCard>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 12.5, color: 'var(--fc-text-secondary)' }}>
+                当前来源 IP：<b className='fc-mono' style={{ color: 'var(--fc-text)' }}>{data.clientIp || '未知'}</b>
+              </span>
+              <TonalChip tone={s.enabled ? 'success' : 'neutral'}>{s.enabled ? '已启用' : '未启用'}</TonalChip>
+            </div>
+            {data.envEntries.length > 0 ? (
+              <div style={{ fontSize: 11.5, color: 'var(--fc-text-tertiary)', marginTop: 6, lineHeight: 1.5 }}>
+                环境变量白名单：{data.envEntries.join(', ')}{data.envDisabled ? '（已被环境变量开关停用）' : ''}
+              </div>
+            ) : null}
+          </CommonCard>
+
+          <ListGroup>
+            <ListItem
+              icon='shield'
+              iconTone='green'
+              title='启用 IP 白名单'
+              subtitle='启用后仅白名单内的来源地址可访问所选范围'
+              trailing={<CommonSwitch checked={s.enabled} disabled={busy} onChange={next => void updateSetting({ enabled: next })} />}
+            />
+            <div style={{ padding: '10px 14px' }}>
+              <div style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 6 }}>生效范围</div>
+              <InlinePicker
+                value={s.scope}
+                options={[
+                  { value: 'all', label: '全部接口（管理面板 + /v1 网关）' },
+                  { value: 'panel', label: '仅管理面板与登录接口' },
+                  { value: 'gateway', label: '仅网关 /v1 接口' },
+                ]}
+                title='白名单生效范围'
+                onSelect={next => void updateSetting({ scope: next as IpWhitelistSettings['scope'] })}
+              />
+            </div>
+            <ListItem
+              icon='shield'
+              iconTone='blue'
+              title='豁免本机回环 (127.0.0.1)'
+              subtitle='防止手机本机网关把 App 自己挡在门外，建议保持开启'
+              trailing={<CommonSwitch checked={s.exemptLoopback} disabled={busy} onChange={next => void updateSetting({ exemptLoopback: next })} />}
+            />
+          </ListGroup>
+
+          <SectionHeader title='添加允许地址（IP 或 CIDR）' />
+          <CommonCard>
+            <input
+              type='text'
+              className='fc-input fc-mono'
+              value={cidr}
+              onChange={e => setCidr(e.target.value)}
+              placeholder='例如 192.168.1.0/24 或 203.0.113.5'
+              autoCapitalize='off'
+              autoCorrect='off'
+            />
+            <input
+              type='text'
+              className='fc-input'
+              style={{ marginTop: 8 }}
+              value={note}
+              onChange={e => setNote(e.target.value)}
+              placeholder='备注（选填，如：家里宽带）'
+            />
+            <button type='button' className='fc-btn is-primary' style={{ width: '100%', marginTop: 10 }} disabled={busy} onClick={() => void doAdd()}>
+              加入白名单
+            </button>
+            {data.clientIp ? (
+              <button
+                type='button'
+                className='fc-btn is-tonal'
+                style={{ width: '100%', marginTop: 8 }}
+                disabled={busy}
+                onClick={() => void doAdd(data.clientIp || undefined)}
+              >
+                把当前来源 IP（{data.clientIp}）加入
+              </button>
+            ) : null}
+          </CommonCard>
+
+          <SectionHeader
+            title={`已配置条目 (${data.entries.length})`}
+            trailing={
+              data.entries.length > 0 ? (
+                <button type='button' className='rt-link-btn' style={{ color: 'var(--fc-danger)' }} disabled={busy} onClick={() => void doClear()}>
+                  {confirmClear ? '再点一次确认清空' : '清空'}
+                </button>
+              ) : undefined
+            }
+          />
+          <ListGroup>
+            {data.entries.length === 0 ? (
+              <div style={{ padding: '14px', fontSize: 12.5, color: 'var(--fc-text-tertiary)' }}>
+                暂无手动添加的白名单条目；开启白名单前建议先添加常用网段并保留回环豁免。
+              </div>
+            ) : (
+              data.entries.map(item => (
+                <ListItem
+                  key={item.cidr}
+                  icon='globe'
+                  iconTone='blue'
+                  title={<span className='fc-mono'>{item.cidr}</span>}
+                  subtitle={item.note || undefined}
+                  trailing={
+                    <button type='button' className='fc-btn is-sm is-tonal' disabled={busy} onClick={() => void doRemove(item.cidr)}>
+                      移除
+                    </button>
+                  }
+                />
+              ))
+            )}
+          </ListGroup>
+        </>
+      ) : (
+        <SheetLoadState loading={loading} error={error} onRetry={() => void reload()} />
+      )}
     </SheetShell>
   )
 }

@@ -1019,6 +1019,7 @@ export type CustomProviderModelRecord = {
   kind?: string
   enabled?: boolean
   reasoning?: string
+  serviceTier?: string
   protocol?: string
   imagesEditStyle?: string
   capabilities?: Record<string, unknown>
@@ -1045,6 +1046,7 @@ export type CustomProviderMappingRecord = {
   target: string
   enabled?: boolean
   reasoning?: string
+  serviceTier?: string
 }
 
 export type CustomProviderRecord = CustomProviderSummary
@@ -1088,6 +1090,7 @@ export function saveCustomProviderModels(payload: {
     id: string
     enabled: boolean
     reasoning: string
+    serviceTier?: string
     protocol?: string
     imagesEditStyle?: string
     capabilities?: Record<string, unknown>
@@ -1097,6 +1100,7 @@ export function saveCustomProviderModels(payload: {
     target: string
     enabled: boolean
     reasoning: string
+    serviceTier?: string
   }>
 }): Promise<{ provider?: CustomProviderRecord }> {
   return apiCall<{ provider?: CustomProviderRecord }>('/api/custom-providers/models', {

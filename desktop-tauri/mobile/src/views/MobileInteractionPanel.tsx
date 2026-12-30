@@ -263,6 +263,40 @@ export function MobileInteractionPanel({ flow, statusMsg, onBusyChange, onCancel
         </>
       ) : (
         <>
+          {(() => {
+            const text = flow.instructions || ''
+            const m = text.match(/设备码[：:]\s*([A-Za-z0-9-]{4,64})/) || text.match(/\b([A-Z0-9]{4,6}-[A-Z0-9]{4,6})\b/)
+            const code = m ? m[1] : ''
+            if (!code) return null
+            return (
+              <div className='fc-inner-block' style={{ padding: 14, textAlign: 'center', gap: 10 }}>
+                <div style={{ fontSize: 12, color: 'var(--fc-text-secondary)' }}>设备授权码（在打开的 GitHub 页面输入）</div>
+                <div className='fc-mono' style={{ fontSize: 26, fontWeight: 800, letterSpacing: 1.5, color: 'var(--fc-primary)', userSelect: 'all' }}>{code}</div>
+                <div style={{ display: 'flex', justifyContent: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type='button'
+                    className='fc-btn is-primary is-sm is-pill'
+                    onClick={async () => {
+                      await copyText(code)
+                      store.toast('已复制设备授权码', 'success')
+                    }}
+                  >
+                    复制设备码
+                  </button>
+                  {flow.url || authLink ? (
+                    <button
+                      type='button'
+                      className='fc-btn is-tonal is-sm is-pill'
+                      onClick={() => void openExternalUrl(flow.url || authLink)}
+                    >
+                      打开授权页
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+            )
+          })()}
+
           {flow.instructions ? (
             <div style={{ fontSize: 12.5, color: 'var(--fc-text-secondary)', lineHeight: 1.5 }}>
               {flow.instructions}

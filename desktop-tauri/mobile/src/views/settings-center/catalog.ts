@@ -32,6 +32,8 @@ export function getSettingsCategory(id: string): SettingsCatMeta {
 export const SUBPAGE_TITLES: Record<string, string> = {
   username: '修改管理员用户名',
   'ip-blacklist': '登录保护与 IP 黑名单',
+  'ip-whitelist': 'IP 白名单',
+  'sanitize-rules': '关键词替换规则',
   queue: '排队等待',
   keepalive: '流式心跳保活',
   'image-compress': '会话图片压缩',
@@ -80,6 +82,7 @@ export const SETTINGS_SEARCH_INDEX: ReadonlyArray<SettingsSearchItem> = [
   { categoryId: 'account', sheet: 'oauth', title: '第三方登录 (OAuth)', keywords: 'oauth google github oidc 登录' },
   { categoryId: 'account', title: '新账号默认禁用', keywords: '新导入 账号 默认 禁用' },
   { categoryId: 'account', page: 'ip-blacklist', title: '登录保护与 IP 黑名单', keywords: '防爆破 封禁 ip 黑名单 解封 安全 登录保护' },
+  { categoryId: 'account', page: 'ip-whitelist', title: 'IP 白名单', keywords: '白名单 ip 访问控制 allowlist 放行 网段' },
   { categoryId: 'account', title: '退出当前网关登录', keywords: '退出 登出 注销 logout 清除令牌' },
   // 通知
   { categoryId: 'notifications', sheet: 'notifications', title: '系统通知渠道与事件', keywords: '通知 webhook telegram bark 提醒 签到提醒' },
@@ -105,7 +108,8 @@ export const SETTINGS_SEARCH_INDEX: ReadonlyArray<SettingsSearchItem> = [
   { categoryId: 'proxy', page: 'proxy', title: '代理池管理', keywords: '代理 proxy 池 节点 socks5 http 出站 代理池' },
   { categoryId: 'proxy', page: 'proxy', title: '代理连通性测试网址', keywords: '代理 测试 url test 连通' },
   // 安全
-  { categoryId: 'security', title: '隐私脱敏与随机占位符', keywords: '隐私 脱敏 密钥 遮罩 privacy' },
+    { categoryId: 'security', page: 'sanitize-rules', title: '关键词替换词表与规则', keywords: '指纹清洗 关键词替换 词表 正则 脱敏 sanitize' },
+{ categoryId: 'security', title: '隐私脱敏与随机占位符', keywords: '隐私 脱敏 密钥 遮罩 privacy' },
   { categoryId: 'security', title: '关键词替换', keywords: '关键词 替换 黑名单 sanitize' },
   { categoryId: 'security', title: '允许浏览器跨域 (CORS)', keywords: 'cors 跨域 浏览器' },
   { categoryId: 'security', title: '额度快照只读接口', keywords: '额度 quota 只读 接口' },

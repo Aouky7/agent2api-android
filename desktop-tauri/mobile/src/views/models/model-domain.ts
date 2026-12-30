@@ -230,12 +230,13 @@ export type DraftModel = {
   id: string
   enabled: boolean
   reasoning: string
+  serviceTier?: string
   protocol?: CustomProtocolValue
   imagesEditStyle?: string
   capabilities?: Record<string, number | boolean | string[]>
 }
 
-export type DraftMapping = { alias: string; target: string; enabled: boolean; reasoning: string }
+export type DraftMapping = { alias: string; target: string; enabled: boolean; reasoning: string; serviceTier?: string }
 
 export function sparseCapabilities(value: unknown): Record<string, number | boolean | string[]> | undefined {
   if (!value || typeof value !== 'object') return undefined
@@ -266,6 +267,7 @@ export function draftOfCustom(cp: CustomProviderRecord | null | undefined): { mo
       if (proto) draft.protocol = proto
       const style = normalizeImagesEditStyle(item?.imagesEditStyle)
       if (style) draft.imagesEditStyle = style
+      if (item?.serviceTier) draft.serviceTier = item.serviceTier
       draft.capabilities = sparseCapabilities(item?.capabilities)
       return draft
     })
@@ -277,6 +279,7 @@ export function draftOfCustom(cp: CustomProviderRecord | null | undefined): { mo
       target: String(m?.target ?? '').trim(),
       enabled: m?.enabled !== false,
       reasoning: typeof m?.reasoning === 'string' ? m.reasoning : '',
+      ...(m?.serviceTier ? { serviceTier: m.serviceTier } : {}),
     }))
     .filter(m => Boolean(m.alias && m.target))
 
