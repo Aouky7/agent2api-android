@@ -422,12 +422,16 @@ function SecurityOverview({ setPage }: { setPage: (p: string) => void }) {
   const [bundle, setBundle] = useState<ForwardingBundle | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [reloadNonce, setReloadNonce] = useState(0)
 
   useEffect(() => {
+    let cancelled = false
+    setError('')
     fetchForwardingBundle()
-      .then(setBundle)
-      .catch(e => setError(e instanceof Error ? e.message : String(e)))
-  }, [])
+      .then(b => { if (!cancelled) setBundle(b) })
+      .catch(e => { if (!cancelled) setError(e instanceof Error ? e.message : String(e)) })
+    return () => { cancelled = true }
+  }, [reloadNonce])
 
   const toggleCompat = async (kind: Parameters<typeof saveCompatSwitch>[0], field: keyof ForwardingBundle, next: boolean) => {
     if (!bundle || busy) return
@@ -470,28 +474,60 @@ function SecurityOverview({ setPage }: { setPage: (p: string) => void }) {
     )
   }
 
+  const hasSwitchLoadFailure =
+    bundle.privacyLoaded === false ||
+    bundle.sanitizeLoaded === false ||
+    bundle.corsLoaded === false ||
+    bundle.quotaApiLoaded === false
+
   return (
-    <ListGroup>
+    <>
+      {hasSwitchLoadFailure ? (
+        <div
+          style={{
+            margin: '0 16px 12px',
+            padding: '10px 12px',
+            borderRadius: 12,
+            border: '1px solid var(--fc-border)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            fontSize: 12.5,
+            color: 'var(--fc-danger)',
+          }}
+        >
+          <span>部分安全开关读取失败，已暂时锁定以免覆盖原配置</span>
+          <button
+            type='button'
+            className='fc-btn is-tonal is-sm is-pill'
+            onClick={() => setReloadNonce(n => n + 1)}
+          >
+            重试
+          </button>
+        </div>
+      ) : null}
+      <ListGroup>
       <ListItem
         icon='shield'
         iconTone='blue'
         title='隐私脱敏'
         subtitle='转发前遮罩密钥、钱包与个人隐私并在响应时还原'
-        trailing={<CommonSwitch checked={bundle.privacyEnabled} disabled={busy} onChange={next => void toggleCompat('privacy', 'privacyEnabled', next)} />}
+        trailing={<CommonSwitch checked={bundle.privacyEnabled} disabled={busy || bundle.privacyLoaded === false} onChange={next => void toggleCompat('privacy', 'privacyEnabled', next)} />}
       />
       <ListItem
         icon='shield'
         iconTone='violet'
         title='随机隐藏占位符类型'
         subtitle='隐私更强但会降低提示词缓存命中率'
-        trailing={<CommonSwitch checked={bundle.privacyEphemeral} disabled={busy} onChange={next => void toggleEphemeral(next)} />}
+        trailing={<CommonSwitch checked={bundle.privacyEphemeral} disabled={busy || bundle.privacyLoaded === false} onChange={next => void toggleEphemeral(next)} />}
       />
       <ListItem
         icon='sliders'
         iconTone='blue'
         title='关键词替换'
         subtitle='按词表替换或删除出站请求中的指定文本'
-        trailing={<CommonSwitch checked={bundle.sanitize} disabled={busy} onChange={next => void toggleCompat('sanitize', 'sanitize', next)} />}
+        trailing={<CommonSwitch checked={bundle.sanitize} disabled={busy || bundle.sanitizeLoaded === false} onChange={next => void toggleCompat('sanitize', 'sanitize', next)} />}
       />
       <SubEntry icon='edit' tone='violet' title='关键词替换词表与规则' subtitle='编辑替换词表、匹配方式与作用提供商范围' onClick={() => setPage('sanitize-rules')} />
       <ListItem
@@ -499,16 +535,17 @@ function SecurityOverview({ setPage }: { setPage: (p: string) => void }) {
         iconTone='green'
         title='允许浏览器跨域 (CORS)'
         subtitle='允许外部网页前端直连网关 /v1 接口'
-        trailing={<CommonSwitch checked={bundle.corsEnabled} disabled={busy} onChange={next => void toggleCompat('cors', 'corsEnabled', next)} />}
+        trailing={<CommonSwitch checked={bundle.corsEnabled} disabled={busy || bundle.corsLoaded === false} onChange={next => void toggleCompat('cors', 'corsEnabled', next)} />}
       />
       <ListItem
         icon='database'
         iconTone='amber'
         title='额度快照只读接口'
         subtitle='允许网关 Key 只读查询缓存额度（/v1/quota）'
-        trailing={<CommonSwitch checked={bundle.quotaApiEnabled} disabled={busy} onChange={next => void toggleCompat('quota-api', 'quotaApiEnabled', next)} />}
+        trailing={<CommonSwitch checked={bundle.quotaApiEnabled} disabled={busy || bundle.quotaApiLoaded === false} onChange={next => void toggleCompat('quota-api', 'quotaApiEnabled', next)} />}
       />
-    </ListGroup>
+      </ListGroup>
+    </>
   )
 }
 

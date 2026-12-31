@@ -359,7 +359,8 @@ export function ModelsView({ active = true }: { active?: boolean }) {
 
   const handleMasterToggle = async (m: ManageModel, next: boolean) => {
     try {
-      await mutations.setMasterEnabled(m, next, mappingsForModel(m))
+      const ok = await mutations.setMasterEnabled(m, next, mappingsForModel(m))
+      if (ok === false) return
       store.toast(next ? t('已启用模型 {id}', { id: modelRowId(m) }) : t('已停用模型 {id}', { id: modelRowId(m) }), 'success')
     } catch (err) {
       store.toast(err instanceof Error ? err.message : t('修改模型状态失败'), 'danger')

@@ -627,7 +627,7 @@ export function RequestsSheet({ onClose }: { onClose: () => void }) {
                 {selected.costUsd !== null && selected.costUsd !== undefined
                   ? formatCost(selected.costUsd, pricing.currency, pricing.exchangeRate)
                   : '未定价'}
-                {selected.priceSource ? `（${pricingSourceLabel(selected.priceSource)}）` : ''}
+                {selected.priceSource ? `（${t(pricingSourceLabel(selected.priceSource))}）` : ''}
               </div>
               <div style={{ fontSize: 12, color: 'var(--fc-text-tertiary)' }}>
                 时间：{formatDateTime(selected.ts)}

@@ -428,6 +428,7 @@ export function AddAccountSheet({
 
   const handleStartOAuth = async () => {
     if (busy || methodUnavailableReason) return
+    cancelActiveFlow()
     setBusy(true)
     setStatusMsg('')
     try {

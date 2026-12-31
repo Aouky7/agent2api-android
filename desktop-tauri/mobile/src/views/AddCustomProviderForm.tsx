@@ -131,12 +131,13 @@ export function AddCustomProviderForm({
           apiKey: noAuth ? '' : trimmedKey,
           noAuth,
           ...(currentPreset?.key ? { presetKey: currentPreset.key } : {}),
-          ...(currentPreset?.quirks?.urlSuffix ? { urlSuffix: currentPreset.quirks.urlSuffix } : {}),
-          ...(currentPreset?.quirks?.headers ? { headers: currentPreset.quirks.headers } : {}),
-          ...(currentPreset?.quirks?.anthropicToolType
+          // 用户手动改了协议后不再强加原预设协议的专属头/后缀/工具类型，避免跨协议污染请求
+          ...(currentPreset?.quirks?.urlSuffix && (!currentPreset.protocol || protocol === currentPreset.protocol) ? { urlSuffix: currentPreset.quirks.urlSuffix } : {}),
+          ...(currentPreset?.quirks?.headers && (!currentPreset.protocol || protocol === currentPreset.protocol) ? { headers: currentPreset.quirks.headers } : {}),
+          ...(currentPreset?.quirks?.anthropicToolType && (!currentPreset.protocol || protocol === currentPreset.protocol)
             ? { anthropicToolType: currentPreset.quirks.anthropicToolType }
             : {}),
-          ...(currentPreset?.clientEmulation ? { clientEmulation: currentPreset.clientEmulation } : {}),
+          ...(currentPreset?.clientEmulation && protocol === 'chat_completions' ? { clientEmulation: currentPreset.clientEmulation } : {}),
           ...(currentPreset?.balance?.scheme ? { balanceScheme: currentPreset.balance.scheme } : {}),
         })
         store.toast(t('已创建「{name}」并添加账号', { name: trimmedName }), 'success')

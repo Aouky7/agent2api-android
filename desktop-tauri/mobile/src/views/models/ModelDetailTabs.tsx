@@ -442,7 +442,7 @@ type TierDraft = { above: string; input: string; output: string }
 
 function priceSourceTagLabel(p: ManageModel['pricing']): string {
   if (!p || !p.priced) return '未定价'
-  return pricingSourceLabel(p.source)
+  return t(pricingSourceLabel(p.source))
 }
 
 export function PricingInfoTab({

@@ -79,8 +79,10 @@ export function MobileManagedStep({
       }
     } finally {
       if (controller.current === abort) controller.current = null
-      if (alive.current) setBusy(false)
-      onBusyChange(false)
+      if (alive.current) {
+        setBusy(false)
+        onBusyChange(false)
+      }
     }
   }
 
@@ -108,8 +110,10 @@ export function MobileManagedStep({
         setError(cause instanceof Error && cause.message ? t(cause.message) : t('回调提交失败'))
       }
     } finally {
-      if (alive.current) setBusy(false)
-      onBusyChange(false)
+      if (alive.current) {
+        setBusy(false)
+        onBusyChange(false)
+      }
     }
   }
 

@@ -753,7 +753,9 @@ function MemberAccountsModal({
             onChange({
               ...member,
               accountScope: next as RouteMemberAccountScope,
-              accounts: next === 'all' ? [] : member.accounts || [],
+              accounts: next === 'all'
+                ? []
+                : (member.accounts?.length ? member.accounts : accounts.filter(a => a.provider === member.provider && a.enabled !== false).map(a => a.id)),
               excludedAccounts: next === 'all' ? member.excludedAccounts || [] : [],
             })
           }

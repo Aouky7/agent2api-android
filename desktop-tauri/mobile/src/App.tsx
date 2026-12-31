@@ -3,6 +3,7 @@ import { getCachedMobileUpdate } from './core/updater'
 import { serverIdentity } from './core/servers'
 import { store, useStore, type TabId } from './core/store'
 import { ConnectionBanner } from './ui/ConnectionBanner'
+import { ErrorBoundary } from './ui/ErrorBoundary'
 import { NavigationDock, ToastHost } from './ui/components'
 import { UpdateBanner } from './ui/UpdateBanner'
 import { AccountDetailSheet } from './views/AccountSheets'
@@ -273,7 +274,13 @@ export function App() {
         className={`fc-tab-pane ${active ? 'is-active' : ''}`}
         aria-hidden={!active}
       >
-        {content}
+        <ErrorBoundary
+          compact
+          resetKey={`${serverKey}:${id}`}
+          onGoHome={id !== 'dashboard' ? () => store.setTab('dashboard') : undefined}
+        >
+          {content}
+        </ErrorBoundary>
       </div>
     )
   }

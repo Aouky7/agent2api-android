@@ -507,9 +507,35 @@ export type ForwardingBundle = {
   quotaApiEnabled: boolean
   retryLoaded?: boolean
   timeoutsLoaded?: boolean
+  sanitizeLoaded?: boolean
+  privacyLoaded?: boolean
+  keepaliveStripLoaded?: boolean
+  developerRoleCompatLoaded?: boolean
+  reasoningCollapseLoaded?: boolean
+  corsLoaded?: boolean
+  quotaApiLoaded?: boolean
 }
 
 export async function fetchForwardingBundle(signal?: AbortSignal): Promise<ForwardingBundle> {
+  const loaded = {
+    sanitize: false,
+    privacy: false,
+    keepaliveStrip: false,
+    developerRoleCompat: false,
+    reasoningCollapse: false,
+    cors: false,
+    quotaApi: false,
+  }
+  const track = <T extends object>(p: Promise<T>, markLoaded: () => void): Promise<T | Record<string, never>> =>
+    p
+      .then(res => {
+        markLoaded()
+        return res
+      })
+      .catch(err => {
+        if (signal?.aborted) throw err
+        return {}
+      })
   const [ac, retry, timeouts, san, priv, ka, dev, rc, cors, quotaApi] = await Promise.all([
     apiCall<{ autoContinue?: boolean; autoContinueMaxRounds?: number }>('/api/auto-continue', {
       signal,
@@ -525,23 +551,34 @@ export async function fetchForwardingBundle(signal?: AbortSignal): Promise<Forwa
       streamIdleTimeoutSeconds?: number
       bodyTimeoutSeconds?: number
     }>('/api/timeouts', { signal }).catch((err) => { if (signal?.aborted) throw err; return {} }),
-    apiCall<{ sanitizeBlacklistFingerprints?: boolean }>('/api/sanitize', { signal }).catch(
-      () => ({}),
+    track(
+      apiCall<{ sanitizeBlacklistFingerprints?: boolean }>('/api/sanitize', { signal }),
+      () => { loaded.sanitize = true },
     ),
-    apiCall<{ enabled?: boolean; ephemeralPlaceholders?: boolean; revision?: string }>('/api/privacy', { signal }).catch(
-      () => ({}),
+    track(
+      apiCall<{ enabled?: boolean; ephemeralPlaceholders?: boolean; revision?: string }>('/api/privacy', { signal }),
+      () => { loaded.privacy = true },
     ),
-    apiCall<{ stripNewlineKeepalive?: boolean }>('/api/keepalive-strip', { signal }).catch(
-      () => ({}),
+    track(
+      apiCall<{ stripNewlineKeepalive?: boolean }>('/api/keepalive-strip', { signal }),
+      () => { loaded.keepaliveStrip = true },
     ),
-    apiCall<{ developerRoleCompat?: boolean }>('/api/developer-role-compat', { signal }).catch(
-      () => ({}),
+    track(
+      apiCall<{ developerRoleCompat?: boolean }>('/api/developer-role-compat', { signal }),
+      () => { loaded.developerRoleCompat = true },
     ),
-    apiCall<{ thirdPartyReasoningCollapse?: boolean }>('/api/reasoning-collapse', { signal }).catch(
-      () => ({}),
+    track(
+      apiCall<{ thirdPartyReasoningCollapse?: boolean }>('/api/reasoning-collapse', { signal }),
+      () => { loaded.reasoningCollapse = true },
     ),
-    apiCall<{ corsEnabled?: boolean }>('/api/cors', { signal }).catch(() => ({})),
-    apiCall<{ quotaApiEnabled?: boolean }>('/api/quota', { signal }).catch(() => ({})),
+    track(
+      apiCall<{ corsEnabled?: boolean }>('/api/cors', { signal }),
+      () => { loaded.cors = true },
+    ),
+    track(
+      apiCall<{ quotaApiEnabled?: boolean }>('/api/quota', { signal }),
+      () => { loaded.quotaApi = true },
+    ),
   ])
   return {
     autoContinue: ac,
@@ -561,6 +598,13 @@ export async function fetchForwardingBundle(signal?: AbortSignal): Promise<Forwa
     corsEnabled: Boolean((cors as { corsEnabled?: boolean }).corsEnabled),
     quotaApiEnabled: Boolean((quotaApi as { quotaApiEnabled?: boolean }).quotaApiEnabled),
     retryLoaded: typeof (retry as { retryCount?: unknown }).retryCount === 'number',
+    sanitizeLoaded: loaded.sanitize,
+    privacyLoaded: loaded.privacy,
+    keepaliveStripLoaded: loaded.keepaliveStrip,
+    developerRoleCompatLoaded: loaded.developerRoleCompat,
+    reasoningCollapseLoaded: loaded.reasoningCollapse,
+    corsLoaded: loaded.cors,
+    quotaApiLoaded: loaded.quotaApi,
     timeoutsLoaded: typeof (timeouts as { connectTimeoutSeconds?: unknown }).connectTimeoutSeconds === 'number'
       && typeof (timeouts as { streamIdleTimeoutSeconds?: unknown }).streamIdleTimeoutSeconds === 'number',
   }

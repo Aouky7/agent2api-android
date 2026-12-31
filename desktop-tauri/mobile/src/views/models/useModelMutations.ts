@@ -148,7 +148,7 @@ export function useModelMutations(opts: {
     model: ManageModel,
     enabled: boolean,
     mappings: Parameters<typeof bindingsOf>[1],
-  ) => {
+  ): Promise<boolean> => {
     const id = model.id || model.name || ''
     const provider = model.provider || ''
     const list = bindingsOf(model, mappings)
@@ -156,9 +156,9 @@ export function useModelMutations(opts: {
       await submitCustom(provider, draft => {
         for (const b of list) applyCustomBindingPatch(draft, b.alias, b.target || id, { enabled })
       })
-      return
+      return true
     }
-    await runTracked(`master:${provider}:${id}`, async () => {
+    const ran = await runTracked(`master:${provider}:${id}`, async () => {
       await enqueueBuiltin(async () => {
         let last: ManageView | undefined
         for (const b of list) {
@@ -171,7 +171,9 @@ export function useModelMutations(opts: {
         }
         return last
       }).then(applyManage)
+      return true
     })
+    return ran === true
   }, [applyManage, enqueueBuiltin, runTracked, submitCustom])
 
   const removeBinding = useCallback(async (model: ManageModelRef, alias: string, target?: string) => {
