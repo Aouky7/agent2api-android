@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { t } from '../../core/i18n'
 import { BottomSheet } from '../../ui/components'
 import { GlyphIcon } from '../../ui/icons'
@@ -180,6 +180,13 @@ export function ReasoningLevelEditor({
 }) {
   const [customOpen, setCustomOpen] = useState(Boolean(value && !candidates.includes(value)))
   const [customText, setCustomText] = useState(value)
+  const lastValueRef = useRef(value)
+  useEffect(() => {
+    if (lastValueRef.current === value) return
+    lastValueRef.current = value
+    setCustomText(value)
+    setCustomOpen(Boolean(value && !candidates.includes(value)))
+  }, [value, candidates])
   const selectValue = customOpen || (value && !candidates.includes(value)) ? CUSTOM_SENTINEL : value
   const options: PickerOption[] = [
     { value: '', label: t('不覆盖（跟随客户端）') },

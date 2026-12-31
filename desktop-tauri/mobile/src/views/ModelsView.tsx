@@ -219,6 +219,16 @@ export function ModelsView({ active = true }: { active?: boolean }) {
   const isCustomScope = isCustomProviderId(selectedProvider) || selectedProvider === ALL_CUSTOM
   const scope = useMemo(() => scopeData(selectedProvider, manage, customProviders), [selectedProvider, manage, customProviders])
 
+  // 模型清单刷新后剔除已失效的勾选 key，避免残留空选择
+  useEffect(() => {
+    const validKeys = new Set(scope.models.map(rowKeyOf))
+    setSelectedKeys(prev => {
+      if (prev.size === 0) return prev
+      const next = new Set([...prev].filter(k => validKeys.has(k)))
+      return next.size !== prev.size ? next : prev
+    })
+  }, [scope.models])
+
   const builtinStats = useMemo(() => {
     const map = new Map<string, { label: string; n: number }>()
     for (const p of manage?.providers || []) {
@@ -542,7 +552,7 @@ export function ModelsView({ active = true }: { active?: boolean }) {
         </div>
       ) : null}
 
-      {selectedKeys.size > 0 ? (
+      {selectedModels.length > 0 ? (
         <div className='mm-batch-bar'>
           <div className='mm-summary-row'>
             <span style={{ color: 'var(--fc-primary)', fontWeight: 700 }}>{t('已选 {n} 个模型', { n: selectedModels.length })}</span>

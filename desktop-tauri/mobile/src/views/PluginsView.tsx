@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useMemo, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import {
   changeScriptPlugin,
   checkPluginUpdates,
@@ -218,6 +218,14 @@ export function PluginsView({ active = true }: { active?: boolean }) {
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTER)
   const [filterOpen, setFilterOpen] = useState(false)
   const [visibleLimit, setVisibleLimit] = useState(60)
+  const mountedRef = useRef(true)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   const refreshAll = () => setReloadTick(n => n + 1)
 
@@ -300,10 +308,24 @@ export function PluginsView({ active = true }: { active?: boolean }) {
     try {
       let operation = initial
       const deadline = Date.now() + 15 * 60_000
+      let failCount = 0
       while (operation.active) {
+        if (!mountedRef.current) return
         if (Date.now() > deadline) throw new Error(t('操作超时，请刷新后查看结果'))
         await sleep(1000)
-        const payload = await fetchPluginProgress()
+        if (!mountedRef.current) return
+        let payload: Awaited<ReturnType<typeof fetchPluginProgress>>
+        try {
+          payload = await fetchPluginProgress()
+          failCount = 0
+        } catch {
+          failCount += 1
+          if (failCount >= 8 || Date.now() > deadline) {
+            throw new Error(t('网络异常导致进度查询失败，请刷新后查看结果'))
+          }
+          continue
+        }
+        if (!mountedRef.current) return
         const next = payload.operations?.find(item => sameOperation(initial, item))
         if (!next) throw new Error(t('操作状态丢失，请刷新后查看结果'))
         operation = next
@@ -312,14 +334,18 @@ export function PluginsView({ active = true }: { active?: boolean }) {
           percent: operation.stage === 'downloading' ? (operation.percent ?? null) : null,
         })
       }
+      if (!mountedRef.current) return
       if (operation.error) throw new Error(operation.error)
       if (operation.hostError) store.toast(operation.hostError, 'danger')
       else store.toast(t('{label} 完成', { label }), 'success')
     } catch (cause) {
+      if (!mountedRef.current) return
       store.toast(errorText(cause), 'danger')
     } finally {
-      setBusy(null)
-      refreshAll()
+      if (mountedRef.current) {
+        setBusy(null)
+        refreshAll()
+      }
     }
   }
 
@@ -329,29 +355,47 @@ export function PluginsView({ active = true }: { active?: boolean }) {
     try {
       await action()
     } catch (cause) {
-      store.toast(errorText(cause), 'danger')
+      if (mountedRef.current) store.toast(errorText(cause), 'danger')
     } finally {
-      setBusy(null)
+      if (mountedRef.current) setBusy(null)
     }
   }
 
   const waitScriptOperation = async (initial: ScriptOperation) => {
-    let current: ScriptOperation | undefined = initial
     const operationId = initial.operationId
     const deadline = Date.now() + 15 * 60_000
+    let current: ScriptOperation | undefined = initial.active ? undefined : initial
     let mismatches = 0
-    while (current?.active) {
+    let failCount = 0
+    while (!current) {
+      if (!mountedRef.current) return
       if (Date.now() > deadline) throw new Error(t('操作超时，请刷新后查看结果'))
       await sleep(1000)
-      const data = await fetchPluginsInstalled()
+      if (!mountedRef.current) return
+      let data: Awaited<ReturnType<typeof fetchPluginsInstalled>>
+      try {
+        data = await fetchPluginsInstalled()
+        failCount = 0
+      } catch {
+        failCount += 1
+        if (failCount >= 8 || Date.now() > deadline) {
+          throw new Error(t('网络异常导致进度查询失败，请刷新后查看结果'))
+        }
+        continue
+      }
+      if (!mountedRef.current) return
       const next = data.scripts?.operation
-      if (!next) break
-      if (!operationId || next.operationId === operationId) {
-        current = next
+      if (next && (!operationId || next.operationId === operationId)) {
         mismatches = 0
-      } else if (!next.active) {
+        if (!next.active) {
+          current = next
+          break
+        }
+      } else {
         mismatches += 1
-        if (mismatches >= 10) break
+        if (mismatches >= 5) {
+          throw new Error(t('操作状态已被其他端的新任务覆盖，请刷新插件列表确认本任务结果'))
+        }
       }
     }
     if (current?.error) throw new Error(current.error)
@@ -366,13 +410,18 @@ export function PluginsView({ active = true }: { active?: boolean }) {
     setBusy({ label })
     try {
       const res = await action()
+      if (!mountedRef.current) return
       if (res.operation) await waitScriptOperation(res.operation)
+      if (!mountedRef.current) return
       store.toast(doneLabel, 'success')
     } catch (cause) {
+      if (!mountedRef.current) return
       store.toast(errorText(cause), 'danger')
     } finally {
-      setBusy(null)
-      refreshAll()
+      if (mountedRef.current) {
+        setBusy(null)
+        refreshAll()
+      }
     }
   }
 
@@ -408,6 +457,7 @@ export function PluginsView({ active = true }: { active?: boolean }) {
         if (!res.operation) throw new Error(t('更新结果尚未确认，请刷新后查看'))
         await runOperation(res.operation, t('更新 {name}', { name: pack.name || pack.id }))
       } catch (cause) {
+        if (!mountedRef.current) return
         store.toast(errorText(cause), 'danger')
         setBusy(null)
       }
@@ -778,7 +828,11 @@ export function PluginsView({ active = true }: { active?: boolean }) {
   }
 
   const updateFilter = (patch: Partial<FilterState>) => {
-    setFilters(previous => ({ ...previous, ...patch }))
+    setFilters(previous => {
+      const next = { ...previous, ...patch }
+      if (patch.eco !== undefined && next.eco !== 'all') next.onlyTrusted = false
+      return next
+    })
   }
 
   const detailPack = detail?.kind === 'pack' ? packs.find(pack => pack.id === detail.id) || null : null

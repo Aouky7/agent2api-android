@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from 'react'
+﻿import { useEffect, useRef, useState } from 'react'
 import {
   clearAccountRateLimits,
   deleteAccount,
@@ -71,6 +71,12 @@ const ACCOUNT_RPM_MAX = 100_000
 const ACCOUNT_RPM_WAIT_DEFAULT = 60
 const ACCOUNT_RPM_WAIT_MAX = 300
 
+const SAVED_DIRTY_KEYS: Record<string, string[]> = {
+  rename: ['name'],
+  limits: ['conc', 'rpm', 'rpmWait'],
+  usageQuery: ['usageEnabled', 'usageInterval', 'usageUnit', 'usageScheduleMode'],
+}
+
 export function AccountDetailSheet({
   account: initialAccount,
   initialQuotaTab,
@@ -106,6 +112,10 @@ export function AccountDetailSheet({
   const [providerExtraBodyMode, setProviderExtraBodyMode] = useState<ExtraBodyMode>('default')
   const [providerPayloadOpen, setProviderPayloadOpen] = useState(false)
   const [breakerNow, setBreakerNow] = useState(() => Date.now())
+  const dirtyInputsRef = useRef<Set<string>>(new Set())
+  const setFieldIfClean = (key: string, apply: () => void) => {
+    if (!dirtyInputsRef.current.has(key)) apply()
+  }
   const breakerUntil = Number(account.breakerUntil) || 0
   const breakerRemaining = breakerUntil > breakerNow
     ? Math.max(1, Math.ceil((breakerUntil - breakerNow) / 1000))
@@ -126,18 +136,20 @@ export function AccountDetailSheet({
     fetchAccount(initialAccount.id, controller.signal)
       .then(fresh => {
         setAccount(fresh)
-        setNameInput(accountTitle(fresh))
-        setConcInput(String(Number(fresh.maxConcurrent) || 0))
-        setRpmInput(String(Number(fresh.maxRpm) || 0))
-        setRpmWaitInput(
-          String(typeof fresh.rpmWaitSeconds === 'number' ? fresh.rpmWaitSeconds : ACCOUNT_RPM_WAIT_DEFAULT),
+        setFieldIfClean('name', () => setNameInput(accountTitle(fresh)))
+        setFieldIfClean('conc', () => setConcInput(String(Number(fresh.maxConcurrent) || 0)))
+        setFieldIfClean('rpm', () => setRpmInput(String(Number(fresh.maxRpm) || 0)))
+        setFieldIfClean('rpmWait', () =>
+          setRpmWaitInput(
+            String(typeof fresh.rpmWaitSeconds === 'number' ? fresh.rpmWaitSeconds : ACCOUNT_RPM_WAIT_DEFAULT),
+          ),
         )
         const uq = usageQueryOf(fresh)
         const sp = splitUsageInterval(uq.enabled ? uq.interval : 0)
-        setUsageAutoEnabled(uq.enabled)
-        setUsageIntervalInput(sp.value)
-        setUsageIntervalUnit(sp.unit)
-        setUsageScheduleMode(normalizeUsageScheduleMode(uq.scheduleMode))
+        if (!dirtyInputsRef.current.has('usageEnabled')) setUsageAutoEnabled(uq.enabled)
+        setFieldIfClean('usageInterval', () => setUsageIntervalInput(sp.value))
+        setFieldIfClean('usageUnit', () => setUsageIntervalUnit(sp.unit))
+        setFieldIfClean('usageScheduleMode', () => setUsageScheduleMode(normalizeUsageScheduleMode(uq.scheduleMode)))
       })
       .catch(() => {})
     fetchProxyPool(controller.signal)
@@ -175,25 +187,42 @@ export function AccountDetailSheet({
     usageBusy ? 1_000 : 30_000,
   )
 
-  const runAction = async (key: string, fn: () => Promise<void>) => {
+  const runAction = async (
+    key: string,
+    fn: () => Promise<void>,
+    options?: { skipReload?: boolean },
+  ) => {
     if (busyAction) return
     setBusyAction(key)
     try {
       await fn()
-      const fresh = await fetchAccount(account.id).catch(() => null)
-      if (fresh) {
-        setAccount(fresh)
-        setConcInput(String(Number(fresh.maxConcurrent) || 0))
-        setRpmInput(String(Number(fresh.maxRpm) || 0))
-        setRpmWaitInput(
-          String(typeof fresh.rpmWaitSeconds === 'number' ? fresh.rpmWaitSeconds : ACCOUNT_RPM_WAIT_DEFAULT),
-        )
-        const uq = usageQueryOf(fresh)
-        const sp = splitUsageInterval(uq.enabled ? uq.interval : 0)
-        setUsageAutoEnabled(uq.enabled)
-        setUsageIntervalInput(sp.value)
-        setUsageIntervalUnit(sp.unit)
-        setUsageScheduleMode(normalizeUsageScheduleMode(uq.scheduleMode))
+      const savedFields = SAVED_DIRTY_KEYS[key]
+      if (savedFields) {
+        for (const field of savedFields) dirtyInputsRef.current.delete(field)
+      }
+      if (!options?.skipReload) {
+        const fresh = await fetchAccount(account.id).catch(() => null)
+        if (fresh) {
+          setAccount(fresh)
+          setFieldIfClean('name', () => setNameInput(accountTitle(fresh)))
+          setFieldIfClean('conc', () => setConcInput(String(Number(fresh.maxConcurrent) || 0)))
+          setFieldIfClean('rpm', () => setRpmInput(String(Number(fresh.maxRpm) || 0)))
+          setFieldIfClean('rpmWait', () =>
+            setRpmWaitInput(
+              String(typeof fresh.rpmWaitSeconds === 'number' ? fresh.rpmWaitSeconds : ACCOUNT_RPM_WAIT_DEFAULT),
+            ),
+          )
+          if (!dirtyInputsRef.current.has('usageEnabled')) {
+            setUsageAutoEnabled(usageQueryOf(fresh).enabled)
+          }
+          const uq = usageQueryOf(fresh)
+          const sp = splitUsageInterval(uq.enabled ? uq.interval : 0)
+          setFieldIfClean('usageInterval', () => setUsageIntervalInput(sp.value))
+          setFieldIfClean('usageUnit', () => setUsageIntervalUnit(sp.unit))
+          setFieldIfClean('usageScheduleMode', () =>
+            setUsageScheduleMode(normalizeUsageScheduleMode(uq.scheduleMode)),
+          )
+        }
       }
       void store.refresh(true)
     } catch (err) {
@@ -350,7 +379,10 @@ export function AccountDetailSheet({
             type='text'
             className='fc-input'
             value={nameInput}
-            onChange={e => setNameInput(e.target.value)}
+            onChange={e => {
+              dirtyInputsRef.current.add('name')
+              setNameInput(e.target.value)
+            }}
             placeholder='输入账号备注名称'
           />
           <button
@@ -410,7 +442,10 @@ export function AccountDetailSheet({
               step={1}
               className='fc-input'
               value={concInput}
-              onChange={e => setConcInput(e.target.value)}
+              onChange={e => {
+                dirtyInputsRef.current.add('conc')
+                setConcInput(e.target.value)
+              }}
               placeholder='0'
             />
           </div>
@@ -425,7 +460,10 @@ export function AccountDetailSheet({
               step={1}
               className='fc-input'
               value={rpmInput}
-              onChange={e => setRpmInput(e.target.value)}
+              onChange={e => {
+                dirtyInputsRef.current.add('rpm')
+                setRpmInput(e.target.value)
+              }}
               placeholder='0'
             />
           </div>
@@ -442,7 +480,10 @@ export function AccountDetailSheet({
               step={1}
               className='fc-input'
               value={rpmWaitInput}
-              onChange={e => setRpmWaitInput(e.target.value)}
+              onChange={e => {
+                dirtyInputsRef.current.add('rpmWait')
+                setRpmWaitInput(e.target.value)
+              }}
               placeholder={String(ACCOUNT_RPM_WAIT_DEFAULT)}
             />
             <div style={{ fontSize: 11.5, color: 'var(--fc-text-tertiary)', lineHeight: 1.45 }}>
@@ -499,7 +540,10 @@ export function AccountDetailSheet({
           <CommonSwitch
             checked={usageAutoEnabled}
             disabled={Boolean(busyAction)}
-            onChange={setUsageAutoEnabled}
+            onChange={next => {
+              dirtyInputsRef.current.add('usageEnabled')
+              setUsageAutoEnabled(next)
+            }}
           />
         </div>
 
@@ -517,7 +561,10 @@ export function AccountDetailSheet({
                   className='fc-input'
                   style={{ width: 100, flex: 'none' }}
                   value={usageIntervalInput}
-                  onChange={e => setUsageIntervalInput(e.target.value)}
+                  onChange={e => {
+                    dirtyInputsRef.current.add('usageInterval')
+                    setUsageIntervalInput(e.target.value)
+                  }}
                 />
                 <div style={{ flex: 1 }}>
                   <SegmentedControl
@@ -528,7 +575,10 @@ export function AccountDetailSheet({
                       { id: 'hours' as UsageIntervalUnit, label: t('小时') },
                     ]}
                     value={usageIntervalUnit}
-                    onChange={setUsageIntervalUnit}
+                    onChange={next => {
+                      dirtyInputsRef.current.add('usageUnit')
+                      setUsageIntervalUnit(next)
+                    }}
                   />
                 </div>
               </div>
@@ -564,7 +614,10 @@ export function AccountDetailSheet({
                   { id: 'fixed' as UsageScheduleMode, label: t('严格固定间隔') },
                 ]}
                 value={usageScheduleMode}
-                onChange={setUsageScheduleMode}
+                onChange={next => {
+                  dirtyInputsRef.current.add('usageScheduleMode')
+                  setUsageScheduleMode(next)
+                }}
               />
               <div style={{ fontSize: 11.5, color: 'var(--fc-text-tertiary)', lineHeight: 1.45 }}>
                 {usageScheduleMode === 'fixed'
@@ -830,7 +883,7 @@ export function AccountDetailSheet({
                   await deleteAccount(account.id)
                   store.toast('账号已删除', 'success')
                   onClose()
-                })
+                }, { skipReload: true })
               }
             >
               确认删除

@@ -281,14 +281,19 @@ export function CampaignsAndPlansSectionPanel({
     setBusyKey(`claim:${id}:${campaignId}`)
     try {
       const res = await claimCampaignReward(id, campaignId)
-      store.toast(
-        res.outcome === 'claimed'
-          ? t('领奖成功')
-          : res.outcome === 'already_claimed'
-            ? t('该奖励已领取')
-            : t('已提交，请稍后刷新核对'),
-        res.outcome === 'failed' ? 'danger' : 'success',
-      )
+      if (res.outcome === 'claimed') {
+        store.toast(t('领奖成功'), 'success')
+      } else if (res.outcome === 'already_claimed') {
+        store.toast(t('该奖励已领取'), 'info')
+      } else if (res.outcome === 'confirming') {
+        store.toast(t('已提交确认中，请稍后刷新核对'), 'info')
+      } else if (res.outcome === 'inactive') {
+        store.toast(t('活动未开始'), 'danger')
+      } else if (res.outcome === 'ineligible') {
+        store.toast(t('当前不符合领取条件'), 'danger')
+      } else {
+        store.toast(t('领取失败，请稍后重试'), 'danger')
+      }
       const next = await getCampaignRewards(id)
       setPreviews(prev => ({ ...prev, [id]: next }))
       await onReload()
@@ -305,8 +310,15 @@ export function CampaignsAndPlansSectionPanel({
     setBusyKey(`redeem:${id}`)
     try {
       const res = await redeemCampaignBenefit(id, code)
-      store.toast(res.message || (res.outcome === 'claimed' ? t('兑换成功') : t('已提交兑换')), res.outcome === 'failed' ? 'danger' : 'success')
-      if (res.outcome === 'claimed') setCodes(prev => ({ ...prev, [id]: '' }))
+      const redeemText =
+        res.outcome === 'already_claimed'
+          ? res.message || t('已兑换过')
+          : res.message || (res.outcome === 'claimed' ? t('兑换成功') : t('已提交兑换'))
+      const redeemTone = res.outcome === 'failed' ? 'danger' : res.outcome === 'already_claimed' ? 'info' : 'success'
+      store.toast(redeemText, redeemTone)
+      if (res.outcome === 'claimed' || res.outcome === 'already_claimed') {
+        setCodes(prev => ({ ...prev, [id]: '' }))
+      }
       await onReload()
     } catch (err) {
       store.toast(err instanceof Error ? err.message : String(err), 'danger')
@@ -494,7 +506,14 @@ export function GrowthSectionPanel({
           // 单条失败继续跑下一条
         }
       }
-      store.toast(t('成长任务完成 {ok}/{total}', { ok: okCount, total: runnable.length }), 'success')
+      if (okCount < runnable.length) {
+        store.toast(
+          t('成长任务完成 {ok}/{total}，部分失败', { ok: okCount, total: runnable.length }),
+          'danger',
+        )
+      } else {
+        store.toast(t('成长任务完成 {ok}/{total}', { ok: okCount, total: runnable.length }), 'success')
+      }
       const next = await getGrowth(id)
       setDataMap(prev => ({ ...prev, [id]: next }))
       await onReload()

@@ -146,7 +146,7 @@ export function RouteGroupEditor({
   const [search, setSearch] = useState('')
   const [addMembersOpen, setAddMembersOpen] = useState(false)
   const [accountMemberId, setAccountMemberId] = useState<string | null>(null)
-  const [confirm, setConfirm] = useState<'delete' | 'discard' | 'emptySave' | null>(null)
+  const [confirm, setConfirm] = useState<'delete' | 'discard' | 'emptySave' | 'reload' | null>(null)
   const [showExample, setShowExample] = useState(false)
 
   const dirty = useMemo(() => JSON.stringify(normalizeGroupForSave(group)) !== baseline || isNewDraft, [group, baseline, isNewDraft])
@@ -591,7 +591,10 @@ export function RouteGroupEditor({
         saveLabel={isNewDraft ? t('创建路由组') : t('保存路由组')}
         onSave={() => void handleSave()}
         onDiscard={() => setConfirm('discard')}
-        onReload={() => void handleReload()}
+        onReload={() => {
+          if (dirty) setConfirm('reload')
+          else void handleReload()
+        }}
       />
 
       {addMembersOpen ? (
@@ -659,6 +662,19 @@ export function RouteGroupEditor({
             setGroup(JSON.parse(baseline) as RouteGroup)
             setConfirm(null)
             setError('')
+          }}
+          onClose={() => setConfirm(null)}
+        />
+      ) : null}
+      {confirm === 'reload' ? (
+        <ConfirmSheet
+          title={t('重新读取配置')}
+          message={t('重新读取会丢弃当前未保存的路由组修改，确定继续吗？')}
+          confirmLabel={t('重新读取')}
+          busy={reloading}
+          onConfirm={() => {
+            setConfirm(null)
+            void handleReload()
           }}
           onClose={() => setConfirm(null)}
         />

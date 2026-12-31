@@ -374,13 +374,13 @@ export function buildTrendView(
     const emptySegments = segments.filter(item => item.value > 0)
     const shownSegments = emptySegments.length ? emptySegments : segments
 
-    // 读数：未筛选时用全日 usage；筛选时用该项明细重算（明细缺失时退回当日 usage 的请求/成功字段）。
+    // 读数：未筛选时用全日 usage；筛选时用该项明细重算（该项当日无明细时为 0，不能继承全天总请求/费用）。
     const usageRows = items.flatMap(item => item.usage)
     const usage = selected === '__all__'
       ? ({ ...day, totalTokens: tokensOf(day) } as StatsUsage)
       : usageRows.length
         ? sumUsage(usageRows)
-        : ({ ...day, totalTokens: total, requests: amount(day.requests) } as StatsUsage)
+        : ({ requests: 0, success: 0, totalTokens: 0, costUsd: 0 } as StatsUsage)
 
     return {
       date: String(day.date || ''),

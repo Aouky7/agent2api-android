@@ -41,7 +41,7 @@ import {
 } from './shared'
 
 type SpecialKind = 'compact' | 'title' | 'vision'
-type PanelProps = { onOpenReplay?: (model?: string) => void }
+type PanelProps = { onOpenReplay?: (model?: string) => void; onDirtyChange?: (dirty: boolean) => void }
 type VisionPublicModel = NonNullable<VisionView['publicModels']>[number]
 
 const TITLE_MAX_RULES = 32
@@ -51,6 +51,14 @@ const CONTROL_RE = /[\u0000-\u001f\u007f-\u009f]/
 
 /** 与后端 `model_key` 同口径：去首尾空格 + 小写。 */
 const modelKey = (model: string) => model.trim().toLowerCase()
+
+function useDirtyChangeReport(dirty: boolean, onDirtyChange?: (dirty: boolean) => void) {
+  const callbackRef = useRef(onDirtyChange)
+  callbackRef.current = onDirtyChange
+  useEffect(() => {
+    callbackRef.current?.(dirty)
+  }, [dirty])
+}
 
 const clone = <T,>(value: T): T => structuredClone(value)
 
@@ -501,8 +509,9 @@ function CompactRuleDialog({
   )
 }
 
-export function CompactRoutesPanel({ onOpenReplay }: PanelProps) {
+export function CompactRoutesPanel({ onOpenReplay, onDirtyChange }: PanelProps) {
   const ed = useSpecialDraft<CompactConfig, CompactView>(fetchCompactRoutes, saveCompactRoutes, cleanCompactConfig)
+  useDirtyChangeReport(ed.dirty, onDirtyChange)
   const [editing, setEditing] = useState<{ rule: CompactRoute; index: number } | null>(null)
   const [deletingIndex, setDeletingIndex] = useState<number | null>(null)
 
@@ -808,8 +817,9 @@ function TitleRuleDialog({
   )
 }
 
-export function TitleRoutesPanel({ onOpenReplay }: PanelProps) {
+export function TitleRoutesPanel({ onOpenReplay, onDirtyChange }: PanelProps) {
   const ed = useSpecialDraft<TitleConfig, TitleView>(fetchTitleRoutes, saveTitleRoutes, cleanTitleConfig)
+  useDirtyChangeReport(ed.dirty, onDirtyChange)
   const [editing, setEditing] = useState<{ rule: TitleRule; index: number } | null>(null)
   const [deletingIndex, setDeletingIndex] = useState<number | null>(null)
 
@@ -1549,8 +1559,9 @@ function VisionRuleDialog({
   )
 }
 
-export function VisionRoutesPanel({ onOpenReplay }: PanelProps) {
+export function VisionRoutesPanel({ onOpenReplay, onDirtyChange }: PanelProps) {
   const ed = useSpecialDraft<VisionConfig, VisionView>(fetchVisionCompat, saveVisionCompat, cleanVisionConfig)
+  useDirtyChangeReport(ed.dirty, onDirtyChange)
   const [editing, setEditing] = useState<{ rule: VisionRuleItem; index: number } | null>(null)
   const [deletingIndex, setDeletingIndex] = useState<number | null>(null)
   const [timeoutText, setTimeoutText] = useState('30')

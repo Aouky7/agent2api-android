@@ -16,8 +16,16 @@ import { store } from '../../core/store'
 import { BottomSheet, CommonCard, CommonSwitch, EmptyBlock, SearchField, SectionHeader, SegmentedControl } from '../../ui/components'
 import { GlyphIcon } from '../../ui/icons'
 import type { PickerOption } from '../../ui/pickers'
-import { draftOfCustom, exactId, isCustomProviderId, sameId } from './model-domain'
+import { applyCustomBindingPatch, buildCustomView, draftOfCustom, exactId, isCustomProviderId, sameId } from './model-domain'
 import { ConfirmSheet, InlinePicker } from './shared'
+
+const TARGET_VALUE_SEP = '\u0000'
+const encodeTargetValue = (provider: string, modelId: string) => `${provider}${TARGET_VALUE_SEP}${modelId}`
+const parseTargetValue = (value: string): { provider: string; modelId: string } | null => {
+  const idx = value.indexOf(TARGET_VALUE_SEP)
+  if (idx <= 0 || idx >= value.length - 1) return null
+  return { provider: value.slice(0, idx), modelId: value.slice(idx + 1) }
+}
 
 type UnifiedMapRow = {
   alias: string
@@ -52,7 +60,10 @@ export function MappingsOverviewSheet({ onClose }: { onClose: () => void }) {
       ])
       setManage(m)
       setCustoms(c?.providers || [])
-      if (!target && m.models?.[0]?.id) setTarget(m.models[0].id)
+      if (!target && m.models?.[0]?.id) {
+        setTarget(m.models[0].id)
+        if (m.models[0].provider) setProviderId(m.models[0].provider)
+      }
     } catch {
       /* ignore */
     } finally {
@@ -109,9 +120,30 @@ export function MappingsOverviewSheet({ onClose }: { onClose: () => void }) {
     return r.alias.toLowerCase().includes(q) || r.target.toLowerCase().includes(q) || (r.provider || '').toLowerCase().includes(q)
   })
 
-  const modelOptions: PickerOption<string>[] = (manage?.models || [])
-    .map(m => ({ value: m.id || '', label: m.id || '', subtitle: providerDisplayName(m.provider, m.providerLabel) }))
-    .filter(o => Boolean(o.value))
+  const modelOptions: PickerOption<string>[] = useMemo(() => {
+    const options: PickerOption<string>[] = []
+    for (const m of manage?.models || []) {
+      if (!m.id || !m.provider || isCustomProviderId(m.provider)) continue
+      options.push({
+        value: encodeTargetValue(m.provider, m.id),
+        label: m.id,
+        subtitle: providerDisplayName(m.provider, m.providerLabel),
+      })
+    }
+    for (const cp of customList) {
+      const pid = String(cp.id || '')
+      if (!pid) continue
+      for (const m of buildCustomView(cp).models) {
+        if (!m.id) continue
+        options.push({
+          value: encodeTargetValue(pid, m.id),
+          label: m.id,
+          subtitle: cp.name || providerDisplayName(pid),
+        })
+      }
+    }
+    return options
+  }, [manage?.models, customList])
 
   const providerOptions: PickerOption<string>[] = useMemo(() => {
     const map = new Map<string, string>()
@@ -143,13 +175,12 @@ export function MappingsOverviewSheet({ onClose }: { onClose: () => void }) {
     try {
       if (isCustomProviderId(providerId)) {
         await writeCustomMappingChange(providerId, d => {
-          const model = d.models.find(m => sameId(m.id, tg))
-          if (!model) throw new Error(`目标模型「${tg}」不在该自定义提供商清单里，请先在清单中添加`)
-          const canonical = model.id
-          if (d.mappings.some(m => exactId(m.alias, a) && sameId(m.target, canonical))) {
-            throw new Error('该映射已存在')
+          applyCustomBindingPatch(d, a, tg, { enabled: true, create: true })
+          if (addTier) {
+            const canonical = d.models.find(m => sameId(m.id, tg))?.id || tg
+            const added = d.mappings.find(m => exactId(m.alias, a) && sameId(m.target, canonical))
+            if (added) added.serviceTier = addTier
           }
-          d.mappings.push({ alias: a, target: canonical, enabled: true, reasoning: '', ...(addTier ? { serviceTier: addTier } : {}) })
         })
       } else {
         await saveModelMapping({ alias: a, target: tg, provider: providerId, enabled: true, create: true })
@@ -170,8 +201,7 @@ export function MappingsOverviewSheet({ onClose }: { onClose: () => void }) {
     try {
       if (isCustomProviderId(r.provider)) {
         await writeCustomMappingChange(r.provider, d => {
-          const m = d.mappings.find(item => exactId(item.alias, r.alias) && sameId(item.target, r.target))
-          if (m) m.enabled = next
+          applyCustomBindingPatch(d, r.alias, r.target, { enabled: next })
         })
       } else {
         await saveModelMapping({ alias: r.alias, target: r.target, provider: r.provider || undefined, enabled: next })
@@ -274,18 +304,17 @@ export function MappingsOverviewSheet({ onClose }: { onClose: () => void }) {
           <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
             <div style={{ flex: 1, minWidth: 0 }}>
               <InlinePicker
-                value={target}
+                value={target && providerId ? encodeTargetValue(providerId, target) : ''}
                 options={modelOptions}
                 title={t('选择目标上游模型')}
                 placeholder={t('目标上游模型 ID')}
                 searchable
                 searchPlaceholder={t('搜索模型 ID 或提供商')}
                 onSelect={next => {
-                  setTarget(next)
-                  if (!providerId) {
-                    const m = (manage?.models || []).find(x => x.id === next)
-                    if (m?.provider) setProviderId(m.provider)
-                  }
+                  const parsed = parseTargetValue(next)
+                  if (!parsed) return
+                  setProviderId(parsed.provider)
+                  setTarget(parsed.modelId)
                 }}
               />
             </div>
@@ -298,7 +327,10 @@ export function MappingsOverviewSheet({ onClose }: { onClose: () => void }) {
               title={t('选择映射所属提供商')}
               placeholder={t('请选择提供商')}
               searchable
-              onSelect={setProviderId}
+              onSelect={next => {
+                setProviderId(next)
+                if (target && !modelOptions.some(o => o.value === encodeTargetValue(next, target))) setTarget('')
+              }}
             />
           </div>
           {isCustomProviderId(providerId) ? (

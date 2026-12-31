@@ -440,9 +440,10 @@ export async function loadPersistedFingerprints(force = false): Promise<void> {
     }
   })()
 
-  inflightLoad = run.finally(() => {
-    if (inflightLoad === run) inflightLoad = null
+  const trackedLoad = run.finally(() => {
+    if (inflightLoad === trackedLoad) inflightLoad = null
   })
+  inflightLoad = trackedLoad
   return inflightLoad
 }
 

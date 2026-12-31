@@ -6,7 +6,19 @@ const layers: BackLayer[] = []
 let nextId = 1
 
 /** 本地弹窗（BottomSheet 等）注册一层返回栈；栈顶优先响应 Android 硬件返回键。 */
+let escapeListenerInstalled = false
+
+function ensureEscapeListener(): void {
+  if (escapeListenerInstalled || typeof window === 'undefined') return
+  escapeListenerInstalled = true
+  window.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || e.defaultPrevented) return
+    if (handleOverlayBack()) e.preventDefault()
+  })
+}
+
 export function pushBackLayer(onClose: () => void): () => void {
+  ensureEscapeListener()
   const entry: BackLayer = { id: nextId++, onClose }
   layers.push(entry)
   return () => {

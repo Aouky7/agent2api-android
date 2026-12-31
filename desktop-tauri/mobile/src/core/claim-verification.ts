@@ -612,7 +612,8 @@ async function runVerify(task: VerifiedTask, epoch: number, startedAt: number): 
         /* ignore */
       }
     }
-    if (epoch === generation && serverIdentity() === identity) {
+    const userCancelled = flow.cancelStatus === 'cancelled' || flow.completionStatus === 'cancelled'
+    if (epoch === generation && serverIdentity() === identity && !(wasCancelled && userCancelled)) {
       host?.toast(
         flow.completionStatus === 'verified'
           ? t('验证提交结果未确认，请查看签到记录，勿重复领取')

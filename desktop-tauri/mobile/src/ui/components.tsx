@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { t } from '../core/i18n'
@@ -489,6 +490,8 @@ export function TonalChip({
 
 /* ─── BottomSheet (AdaptiveSheetScaffold) ────────────────── */
 
+let sheetScrollLockCount = 0
+
 export function BottomSheet({
   open,
   title,
@@ -508,6 +511,23 @@ export function BottomSheet({
 }) {
   // Android 硬件返回键：弹窗在最上层时先关弹窗，而不是让下层页面的返回层先响应
   useBackLayer(open, onClose)
+  useEffect(() => {
+    if (!open || typeof document === 'undefined') return undefined
+    sheetScrollLockCount += 1
+    if (sheetScrollLockCount === 1) {
+      document.querySelectorAll<HTMLElement>('.fc-scroll-body').forEach(el => {
+        el.style.overflow = 'hidden'
+      })
+    }
+    return () => {
+      sheetScrollLockCount = Math.max(0, sheetScrollLockCount - 1)
+      if (sheetScrollLockCount === 0) {
+        document.querySelectorAll<HTMLElement>('.fc-scroll-body').forEach(el => {
+          el.style.overflow = ''
+        })
+      }
+    }
+  }, [open])
   if (!open) return null
   const sheet = (
     <div

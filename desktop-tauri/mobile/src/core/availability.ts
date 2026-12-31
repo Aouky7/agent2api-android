@@ -92,7 +92,9 @@ const pad2 = (n: number) => String(n).padStart(2, '0')
 
 /** 最近 24 个本地整点小时桶（含当前小时桶内已完成的请求），标签为 HH:00。 */
 export function buildHourlyBuckets(now: number): HourBucket[] {
-  const currentHourStart = Math.floor(now / HOUR_MS) * HOUR_MS
+  const nowDate = new Date(now)
+  nowDate.setMinutes(0, 0, 0)
+  const currentHourStart = nowDate.getTime()
   const firstStart = currentHourStart - 23 * HOUR_MS
   const list: HourBucket[] = []
   for (let i = 0; i < 24; i += 1) {

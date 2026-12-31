@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { setAccountEnabled, promoteAccount, saveRoutingConfig, type RouteSettings } from '../../core/api'
 import {
   PRIORITY_OPTIONS,
@@ -115,7 +115,13 @@ export function ProfileEditor({
   const [globalParamBusy, setGlobalParamBusy] = useState(false)
   const [breakerDraft, setBreakerDraft] = useState({ threshold: '3', timeout: '60', success: '1' })
 
-  const load = useCallback(async () => {
+  const dirty = Boolean(profile && baseline && profileKey(mode, profile) !== profileKey(baseline.mode, baseline.profile))
+  const dirtyRef = useRef(dirty)
+  useEffect(() => {
+    dirtyRef.current = dirty
+  }, [dirty])
+
+  const load = useCallback(async (options?: { keepDraft?: boolean }) => {
     setLoading(true)
     setError('')
     try {
@@ -123,17 +129,20 @@ export function ProfileEditor({
       if ('unchanged' in ws && ws.unchanged) return
       const full = ws as RoutingWorkspace
       if (!full.revision) throw new Error(t('路由配置版本不可用，请刷新网关后重试'))
-      const base = editableProfile(full)
-      if (isGlobal) {
-        base.providerScope = 'all'
-        base.disabledProviders = []
-        base.excludedAccounts = []
+      const keepDraft = Boolean(options?.keepDraft && dirtyRef.current)
+      if (!keepDraft) {
+        const base = editableProfile(full)
+        if (isGlobal) {
+          base.providerScope = 'all'
+          base.disabledProviders = []
+          base.excludedAccounts = []
+        }
+        const initialMode = !isGlobal && !full.customized ? 'inherit' : 'custom'
+        setProfile(base)
+        setMode(initialMode)
+        setBaseline({ mode: initialMode, profile: base })
       }
-      const initialMode = !isGlobal && !full.customized ? 'inherit' : 'custom'
       setWorkspace(full)
-      setProfile(base)
-      setMode(initialMode)
-      setBaseline({ mode: initialMode, profile: base })
       setGlobalSettings({ ...full.settings })
       setBreakerDraft({
         threshold: String(full.settings.routingBreakerThreshold ?? 3),
@@ -147,11 +156,16 @@ export function ProfileEditor({
     }
   }, [isGlobal, scope])
 
+  const prevLoadRef = useRef(load)
   useEffect(() => {
-    void load()
+    if (prevLoadRef.current !== load) {
+      prevLoadRef.current = load
+      void load()
+      return
+    }
+    void load({ keepDraft: true })
   }, [load, refreshToken])
 
-  const dirty = Boolean(profile && baseline && profileKey(mode, profile) !== profileKey(baseline.mode, baseline.profile))
   useEffect(() => {
     onDirtyChange?.(dirty)
   }, [dirty, onDirtyChange])
@@ -199,7 +213,7 @@ export function ProfileEditor({
     setAccountBusy(id)
     try {
       await promoteAccount(id)
-      await load()
+      await load({ keepDraft: true })
       store.toast(t('已设为全局首选账号'), 'success')
     } catch (err) {
       store.toast(err instanceof Error ? err.message : t('操作失败'), 'danger')
@@ -332,7 +346,7 @@ export function ProfileEditor({
   const displayPriority = inherited
     ? priorityOptions.find(o => o.value === (workspace.inheritedProfile?.priority || globalPriority))?.label || ''
     : profile.priority
-      ? priorityOptions.find(o => o.value === profile.priority)?.label || strategyOptions[0]?.label
+      ? priorityOptions.find(o => o.value === profile.priority)?.label || priorityOptions[0]?.label || ''
       : priorityOptions[0]?.label || ''
 
   const q = query.trim().toLowerCase()
@@ -394,6 +408,10 @@ export function ProfileEditor({
             <div className='rt-kv-cell'>
               <div className='rt-kv-k'>{t('当前会话粘性')}</div>
               <div className='rt-kv-v'>{displaySticky}</div>
+            </div>
+            <div className='rt-kv-cell'>
+              <div className='rt-kv-k'>{t('当前生效优先级')}</div>
+              <div className='rt-kv-v'>{displayPriority}</div>
             </div>
           </div>
         ) : (

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   actionLabels,
   cooldownSummary,
@@ -56,14 +56,21 @@ export function RoutingErrorsPanel({ refreshNonce }: { refreshNonce: number }) {
     isNew?: boolean
   } | null>(null)
 
-  const load = useCallback(async (signal?: AbortSignal) => {
+  const dirty = Boolean(view && draft && JSON.stringify(view.settings) !== JSON.stringify(draft))
+  const dirtyRef = useRef(dirty)
+  useEffect(() => {
+    dirtyRef.current = dirty
+  }, [dirty])
+  const lastServerBaseRef = useRef(server?.base)
+
+  const load = useCallback(async (signal?: AbortSignal, forceDraft = false) => {
     setLoading(true)
     setErrText('')
     try {
       const res = await fetchRoutingErrors(signal)
       syncProviderLabels(res.providers)
       setView(res)
-      setDraft(structuredClone(res.settings))
+      if (forceDraft || !dirtyRef.current) setDraft(structuredClone(res.settings))
     } catch (err) {
       if (!signal?.aborted) {
         setErrText(err instanceof Error ? err.message : String(err))
@@ -74,12 +81,12 @@ export function RoutingErrorsPanel({ refreshNonce }: { refreshNonce: number }) {
   }, [])
 
   useEffect(() => {
+    const serverChanged = lastServerBaseRef.current !== server?.base
+    lastServerBaseRef.current = server?.base
     const ac = new AbortController()
-    void load(ac.signal)
+    void load(ac.signal, serverChanged)
     return () => ac.abort()
   }, [load, refreshNonce, server?.base])
-
-  const dirty = Boolean(view && draft && JSON.stringify(view.settings) !== JSON.stringify(draft))
 
   const patchDraft = (patch: Partial<ErrorSettings>) => {
     setDraft(prev => (prev ? { ...prev, ...patch } : prev))

@@ -127,7 +127,7 @@ export function CheckinView({ active = true }: { active?: boolean }) {
       return
     }
     const cached = getCachedCheckinCenter()
-    if (cached) setCenter(cached)
+    if (cached && !force) setCenter(cached)
     if (!force && isCheckinCenterFresh()) {
       setLoading(false)
       return
@@ -531,7 +531,7 @@ export function CheckinView({ active = true }: { active?: boolean }) {
           </>
         )
       ) : mainTab === 'schedules' ? (
-        <CheckinSchedulePanel center={center} onReload={() => loadCenter()} />
+        <CheckinSchedulePanel center={center} onReload={() => loadCenter(true)} />
       ) : (
         <CheckinRecordsPanel
           filters={recordFilters}

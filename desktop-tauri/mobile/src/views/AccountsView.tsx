@@ -124,6 +124,7 @@ export function AccountsView({ active = true }: { active?: boolean }) {
     () => session?.accounts?.currentAccountIds || {},
   )
   const usageState = useUsageStore()
+  const [keywordInput, setKeywordInput] = useState('')
   const [keyword, setKeyword] = useState('')
   const [filters, setFilters] = useState<AccountFilters>(DEFAULT_ACCOUNT_FILTERS)
   const [filterOpen, setFilterOpen] = useState(false)
@@ -141,6 +142,23 @@ export function AccountsView({ active = true }: { active?: boolean }) {
   const [refreshingTokens, setRefreshingTokens] = useState(false)
   const [matchedTotal, setMatchedTotal] = useState<number | null>(null)
   const [loadingMore, setLoadingMore] = useState(false)
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setKeyword(keywordInput), 280)
+    return () => window.clearTimeout(timer)
+  }, [keywordInput])
+
+  const setKeywordBoth = (next: string) => {
+    setKeywordInput(next)
+    setKeyword(next)
+  }
 
   const collapsedLower = useMemo(
     () => new Set([...collapsed].map(item => item.toLowerCase())),
@@ -238,10 +256,18 @@ export function AccountsView({ active = true }: { active?: boolean }) {
   const handleLoadMore = async () => {
     if (loadingMore || matchedTotal === null || accounts.length >= matchedTotal) return
     const id = serverIdentity()
+    const seq = querySeqRef.current
+    const sig = querySignature
+    const controller = new AbortController()
     setLoadingMore(true)
     try {
-      const nextRes = await queryAccounts(queryPayload(accounts.length))
-      if (serverIdentity() !== id) return
+      const nextRes = await queryAccounts(queryPayload(accounts.length), controller.signal)
+      if (
+        controller.signal.aborted
+        || serverIdentity() !== id
+        || seq !== querySeqRef.current
+        || querySigRef.current !== sig
+      ) return
       if (nextRes?.accounts?.length) {
         setAccounts(prev => {
           const seen = new Set(prev.map(item => item.id))
@@ -252,9 +278,11 @@ export function AccountsView({ active = true }: { active?: boolean }) {
       if (typeof nextRes?.displayTotal === 'number') setMatchedTotal(nextRes.displayTotal)
       else if (typeof nextRes?.total === 'number') setMatchedTotal(nextRes.total)
     } catch (err) {
-      store.toast(err instanceof Error ? err.message : t('加载更多失败'), 'danger')
+      if (!controller.signal.aborted && mountedRef.current) {
+        store.toast(err instanceof Error ? err.message : t('加载更多失败'), 'danger')
+      }
     } finally {
-      setLoadingMore(false)
+      if (mountedRef.current) setLoadingMore(false)
     }
   }
 
@@ -302,6 +330,8 @@ export function AccountsView({ active = true }: { active?: boolean }) {
     filters,
     collapsedKey,
   })
+  const querySigRef = useRef(querySignature)
+  querySigRef.current = querySignature
 
   useEffect(() => {
     if (!active || !server?.base) return
@@ -317,7 +347,10 @@ export function AccountsView({ active = true }: { active?: boolean }) {
     lastQueryAtRef.current = now
     const controller = new AbortController()
     void loadAccounts(controller.signal, new Set(expandingProviders))
-    return () => controller.abort()
+    return () => {
+      controller.abort()
+      querySeqRef.current++
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, querySignature])
 
@@ -588,8 +621,8 @@ export function AccountsView({ active = true }: { active?: boolean }) {
   const stickyHeader = (
     <>
       <SearchField
-        value={keyword}
-        onChange={setKeyword}
+        value={keywordInput}
+        onChange={setKeywordInput}
         placeholder={t('搜索账号名称、邮箱或提供商…')}
       />
       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -721,7 +754,7 @@ export function AccountsView({ active = true }: { active?: boolean }) {
                 type='button'
                 className='fc-btn is-sm'
                 onClick={() => {
-                  setKeyword('')
+                  setKeywordBoth('')
                   setFilters(DEFAULT_ACCOUNT_FILTERS)
                 }}
               >

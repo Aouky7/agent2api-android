@@ -407,11 +407,11 @@ export function RoutingView({ active = true }: { active?: boolean }) {
               )
             ) : sub.kind === 'special' ? (
               sub.special === 'compact' ? (
-                <CompactRoutesPanel onOpenReplay={() => { setReplayInitialModel(undefined); setSub(null); setTab('replay') }} />
+                <CompactRoutesPanel onDirtyChange={handleSubDirtyChange} onOpenReplay={() => { if (subDirtyRef.current) { store.toast(t('请先保存或放弃当前未保存的路由草稿，再查看回放'), 'info'); return } setReplayInitialModel(undefined); setSub(null); setTab('replay') }} />
               ) : sub.special === 'vision' ? (
-                <VisionRoutesPanel onOpenReplay={() => { setReplayInitialModel(undefined); setSub(null); setTab('replay') }} />
+                <VisionRoutesPanel onDirtyChange={handleSubDirtyChange} onOpenReplay={() => { if (subDirtyRef.current) { store.toast(t('请先保存或放弃当前未保存的路由草稿，再查看回放'), 'info'); return } setReplayInitialModel(undefined); setSub(null); setTab('replay') }} />
               ) : (
-                <TitleRoutesPanel onOpenReplay={() => { setReplayInitialModel(undefined); setSub(null); setTab('replay') }} />
+                <TitleRoutesPanel onDirtyChange={handleSubDirtyChange} onOpenReplay={() => { if (subDirtyRef.current) { store.toast(t('请先保存或放弃当前未保存的路由草稿，再查看回放'), 'info'); return } setReplayInitialModel(undefined); setSub(null); setTab('replay') }} />
               )
             ) : (
               <>
