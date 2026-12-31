@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { probe } from '../core/client'
 import { formatBytes } from '../core/format'
 import { nativePlatform, openExternalUrl, serverIdentity } from '../core/servers'
@@ -59,10 +59,17 @@ export function AppUpdateSheet({ onClose }: { onClose: () => void }) {
   const [dlSpeed, setDlSpeed] = useState<{ bps: number; eta: number | null } | null>(null)
   const [dlAttempt, setDlAttempt] = useState('')
   const [dlResumedFrom, setDlResumedFrom] = useState(0)
+  const mountedRef = useRef(true)
+  const cancelledByUserRef = useRef(false)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => { mountedRef.current = false }
+  }, [])
 
   useEffect(() => {
     void hasDownloadedApk().then(res => {
-      if (res.exists) setUpdatePhase('downloaded')
+      if (mountedRef.current && res.exists) setUpdatePhase('downloaded')
     })
   }, [])
 
@@ -148,6 +155,7 @@ export function AppUpdateSheet({ onClose }: { onClose: () => void }) {
       void openExternalUrl(resolveUpdatePageUrl(updateInfo?.pageUrl))
       return
     }
+    cancelledByUserRef.current = false
     setUpdatePhase('downloading')
     setUpdateErr('')
     setDlProgress({ received: 0, total: updateInfo.asset?.size || 0, percent: 0 })
@@ -159,6 +167,7 @@ export function AppUpdateSheet({ onClose }: { onClose: () => void }) {
       await downloadApk(
         url,
         p => {
+          if (!mountedRef.current || cancelledByUserRef.current) return
           setDlProgress(p)
           if (typeof p.resumedFrom === 'number' && p.resumedFrom > 0) setDlResumedFrom(p.resumedFrom)
           const now = Date.now()
@@ -179,6 +188,7 @@ export function AppUpdateSheet({ onClose }: { onClose: () => void }) {
         {
           config: channelCfg,
           onAttempt: info => {
+            if (!mountedRef.current || cancelledByUserRef.current) return
             // 换线路后速度/续传提示重新开始计
             setDlAttempt(info.label)
             setDlSpeed(null)
@@ -188,16 +198,25 @@ export function AppUpdateSheet({ onClose }: { onClose: () => void }) {
           },
         },
       )
+      if (!mountedRef.current || cancelledByUserRef.current) return
       setUpdatePhase('downloaded')
       store.toast('新版本安装包下载完成', 'success')
     } catch (err) {
-      setUpdateErr(err instanceof Error ? err.message : '下载失败')
+      if (!mountedRef.current) return
+      const msg = err instanceof Error ? err.message : ''
+      if (cancelledByUserRef.current || /已取消/.test(msg)) {
+        setUpdateErr('')
+      } else {
+        setUpdateErr(msg || '下载失败')
+      }
       setUpdatePhase('available')
     } finally {
-      setDlProgress(null)
-      setDlSpeed(null)
-      setDlAttempt('')
-      setDlResumedFrom(0)
+      if (mountedRef.current) {
+        setDlProgress(null)
+        setDlSpeed(null)
+        setDlAttempt('')
+        setDlResumedFrom(0)
+      }
     }
   }
 
@@ -293,9 +312,16 @@ export function AppUpdateSheet({ onClose }: { onClose: () => void }) {
           type='button'
           className='fc-btn is-pill'
           onClick={async () => {
+            cancelledByUserRef.current = true
+            if (mountedRef.current) {
+              setUpdatePhase('available')
+              setDlProgress(null)
+              setDlSpeed(null)
+              setDlAttempt('')
+              setDlResumedFrom(0)
+              setUpdateErr('')
+            }
             await cancelApkDownload()
-            setUpdatePhase('available')
-            setDlProgress(null)
           }}
         >
           取消下载

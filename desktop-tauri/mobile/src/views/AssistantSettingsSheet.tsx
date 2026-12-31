@@ -34,9 +34,11 @@ const WEB_ONLY_TOOLS: Array<{ id: string; label: string }> = [
 export function AssistantSettingsSheet({
   onClose,
   modelOptions,
+  onSaved,
 }: {
   onClose: () => void
   modelOptions: string[]
+  onSaved?: (cfg: AssistantConfig) => void
 }) {
   const [cfg, setCfg] = useState<AssistantConfig | null>(null)
   const [loading, setLoading] = useState(true)
@@ -82,7 +84,7 @@ export function AssistantSettingsSheet({
     if (saving || !cfg) return
     setSaving(true)
     try {
-      await saveAssistantConfig({
+      const savedCfg = await saveAssistantConfig({
         model: defModel || null,
         reasoning: reasoning || null,
         mode,
@@ -90,6 +92,7 @@ export function AssistantSettingsSheet({
         systemPrompt: sysPrompt,
         tools,
       })
+      onSaved?.(savedCfg)
       store.toast('助手设置已保存', 'success')
       onClose()
     } catch (err) {

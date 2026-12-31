@@ -377,6 +377,7 @@ export function AccountsBatchProxySheet({
 }) {
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [pool, setPool] = useState<ProxyPoolItem[]>([])
+  const [batchFailure, setBatchFailure] = useState<{ okCount: number; failCount: number; errors: string[] } | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -448,17 +449,36 @@ export function AccountsBatchProxySheet({
               store.toast('请先勾选要修改的账号', 'danger')
               return
             }
-            const res = await apiCall<{ ok?: Array<unknown>; failed?: Array<unknown> }>('/api/accounts/batch', {
+            const res = await apiCall<{ ok?: Array<unknown>; failed?: Array<{ id: string; error: string }> }>('/api/accounts/batch', {
               method: 'POST',
               body: { action: 'proxy', ids: selectedIds, proxy: proxyPayload },
             })
-            const okCount = res?.ok?.length ?? selectedIds.length
-            const failCount = res?.failed?.length ?? 0
-            store.toast(`批量代理已更新：成功 ${okCount}${failCount ? ` · 失败 ${failCount}` : ''}`, failCount ? 'info' : 'success')
-            await store.refresh(true).catch(() => {})
-            onClose()
+            const failedList = Array.isArray(res?.failed) ? res.failed : []
+            const failCount = failedList.length
+            const okCount = Array.isArray(res?.ok) ? res.ok.length : (failCount === 0 ? selectedIds.length : 0)
+            if (failCount === 0) {
+              setBatchFailure(null)
+              store.toast(`批量代理已更新：成功 ${okCount}`, 'success')
+              await store.refresh(true).catch(() => {})
+              onClose()
+            } else {
+              const failedIds = failedList.map(item => item.id).filter(Boolean)
+              if (failedIds.length) setSelectedIds(failedIds)
+              const errors = failedList.map(item => item.error).filter(Boolean).slice(0, 3)
+              setBatchFailure({ okCount, failCount, errors })
+              store.toast(`批量代理部分失败：成功 ${okCount} · 失败 ${failCount}`, 'danger')
+              await store.refresh(true).catch(() => {})
+            }
           }}
         />
+        {batchFailure ? (
+          <div style={{ marginTop: 10, fontSize: 12.5, color: 'var(--fc-danger)', lineHeight: 1.5 }}>
+            <div>部分账号设置失败：成功 {batchFailure.okCount} 个，失败 {batchFailure.failCount} 个（已为你勾选失败账号，可直接重试）</div>
+            {batchFailure.errors.map((msg, idx) => (
+              <div key={idx}>· {msg}</div>
+            ))}
+          </div>
+        ) : null}
       </CommonCard>
     </BottomSheet>
   )

@@ -184,13 +184,18 @@ export function invalidateModelsCache(): void {
   emit()
 }
 
-function dedupe<T>(key: string, force: boolean, runner: () => Promise<T>): Promise<T> {
+const requestSeqs = new Map<string, number>()
+
+function dedupe<T>(key: string, force: boolean, runner: (isLatest: () => boolean) => Promise<T>): Promise<T> {
   if (!force) {
     const existing = inFlight.get(key)
     if (existing) return existing as Promise<T>
   }
   const gen = generation
-  const promise = runner().finally(() => {
+  const mySeq = (requestSeqs.get(key) || 0) + 1
+  requestSeqs.set(key, mySeq)
+  const isLatest = () => requestSeqs.get(key) === mySeq
+  const promise = runner(isLatest).finally(() => {
     if (generation === gen && inFlight.get(key) === promise) {
       inFlight.delete(key)
     }
@@ -219,9 +224,9 @@ export async function loadCachedDashboardStats(
   }
   const id = serverIdentity()
   const gen = generation
-  return dedupe(`dashboard:stats:${range}`, force, async () => {
+  return dedupe(`dashboard:stats:${range}`, force, async (isLatest) => {
     const data = await fetchStatsSummary(range)
-    if (serverIdentity() === id && generation === gen) {
+    if (serverIdentity() === id && generation === gen && isLatest()) {
       dashboardStats.set(range, { data, fetchedAt: Date.now() })
       if (data && (data.currency || data.exchangeRate || data.fx)) {
         syncPricingDisplay({
@@ -258,9 +263,9 @@ export async function loadCachedDashboardCheckin(
   }
   const id = serverIdentity()
   const gen = generation
-  return dedupe('dashboard:checkin', force, async () => {
+  return dedupe('dashboard:checkin', force, async (isLatest) => {
     const data = await fetchHomeCheckinSummary()
-    if (serverIdentity() === id && generation === gen) {
+    if (serverIdentity() === id && generation === gen && isLatest()) {
       dashboardCheckin = { data, fetchedAt: Date.now() }
       emit()
     }
@@ -287,9 +292,9 @@ export async function loadCachedCheckinCenter(
   }
   const id = serverIdentity()
   const gen = generation
-  return dedupe('checkin:center', force, async () => {
+  return dedupe('checkin:center', force, async (isLatest) => {
     const next = await getFullCheckinCenter()
-    if (serverIdentity() === id && generation === gen) {
+    if (serverIdentity() === id && generation === gen && isLatest()) {
       syncProviderLabels(next.auto?.providerOptions)
       syncProviderLabels(next.daily?.providers)
       const now = Date.now()
@@ -334,10 +339,10 @@ export async function loadCachedCheckinVoucher(
   }
   const id = serverIdentity()
   const gen = generation
-  return dedupe('checkin:voucher', force, async () => {
+  return dedupe('checkin:voucher', force, async (isLatest) => {
     const raw = await getActiveVoucher()
     const payload = raw && typeof raw === 'object' ? raw : null
-    if (serverIdentity() === id && generation === gen) {
+    if (serverIdentity() === id && generation === gen && isLatest()) {
       checkinVoucher = { data: payload, fetchedAt: Date.now() }
       emit()
     }
@@ -358,9 +363,9 @@ export async function loadCachedKeys(
   const id = serverIdentity()
   const gen = generation
   const mutationSeq = bridge?.getKeysMutationSeq() ?? 0
-  return dedupe('keys', force, async () => {
+  return dedupe('keys', force, async (isLatest) => {
     const res = await fetchKeys()
-    if (serverIdentity() === id && generation === gen) {
+    if (serverIdentity() === id && generation === gen && isLatest()) {
       if (bridge?.getKeysMutationSeq() === mutationSeq) {
         bridge.setKeysData(res, { expectedSeq: mutationSeq })
         keysFetchedAt = Date.now()
@@ -411,14 +416,14 @@ export async function loadCachedModels(
   }
   const id = serverIdentity()
   const gen = generation
-  return dedupe('models', force, async () => {
+  return dedupe('models', force, async (isLatest) => {
     const [res, customRes] = await Promise.all([
       fetchManageModels(),
       fetchCustomProviders().catch(() => ({ providers: [] as CustomProviderRecord[] })),
     ])
     const customs = Array.isArray(customRes?.providers) ? customRes.providers : []
     const bundle: CachedModelsData = { manage: res, customProviders: customs }
-    if (serverIdentity() === id && generation === gen) {
+    if (serverIdentity() === id && generation === gen && isLatest()) {
       syncProviderLabels([
         ...(res.providers || []),
         ...customs.map(cp => ({ provider: cp.id, providerLabel: cp.name || cp.id })),
@@ -487,9 +492,9 @@ export async function loadCachedRouting(
   const [config, queue] = await Promise.all([
     !force && isFreshEntry(routingConfigCache, TTL_ROUTING_CONFIG_MS)
       ? Promise.resolve(routingConfigCache!.data)
-      : dedupe('routing:config', force, async () => {
+      : dedupe('routing:config', force, async (isLatest) => {
           const cfg = await fetchRoutingConfig()
-          if (serverIdentity() === id && generation === gen) {
+          if (serverIdentity() === id && generation === gen && isLatest()) {
             routingConfigCache = { data: cfg, fetchedAt: Date.now() }
             emit()
           }
@@ -497,9 +502,9 @@ export async function loadCachedRouting(
         }),
     !force && isFreshEntry(routingQueueCache.get(key), TTL_ROUTING_QUEUE_MS)
       ? Promise.resolve(routingQueueCache.get(key)!.data)
-      : dedupe(`routing:queue:${key}`, force, async () => {
+      : dedupe(`routing:queue:${key}`, force, async (isLatest) => {
           const q = await fetchRoutingQueue(key || undefined)
-          if (serverIdentity() === id && generation === gen) {
+          if (serverIdentity() === id && generation === gen && isLatest()) {
             routingQueueCache.set(key, { data: q, fetchedAt: Date.now() })
             emit()
           }
@@ -528,7 +533,7 @@ export async function loadCachedScheduled(
   }
   const id = serverIdentity()
   const gen = generation
-  return dedupe('scheduled', force, async () => {
+  return dedupe('scheduled', force, async (isLatest) => {
     const [pluginsRes, jobsRes] = await Promise.all([
       fetchTaskPlugins(),
       fetchTaskJobs(),
@@ -538,7 +543,7 @@ export async function loadCachedScheduled(
       jobs: jobsRes.jobs || [],
       proxies: jobsRes.proxies || [],
     }
-    if (serverIdentity() === id && generation === gen) {
+    if (serverIdentity() === id && generation === gen && isLatest()) {
       scheduledCache = { data: bundle, fetchedAt: Date.now() }
       emit()
     }

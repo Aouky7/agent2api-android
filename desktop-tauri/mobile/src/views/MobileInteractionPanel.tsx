@@ -277,8 +277,9 @@ export function MobileInteractionPanel({ flow, statusMsg, onBusyChange, onCancel
                     type='button'
                     className='fc-btn is-primary is-sm is-pill'
                     onClick={async () => {
-                      await copyText(code)
-                      store.toast('已复制设备授权码', 'success')
+                      const ok = await copyText(code)
+                      if (ok) store.toast('已复制设备授权码', 'success')
+                      else store.toast(t('复制失败，请长按文本手动复制'), 'danger')
                     }}
                   >
                     复制设备码
@@ -326,8 +327,9 @@ export function MobileInteractionPanel({ flow, statusMsg, onBusyChange, onCancel
                   type='button'
                   className='fc-btn is-primary is-sm is-pill'
                   onClick={async () => {
-                    await copyText(authLink)
-                    store.toast(t('已复制授权链接'), 'success')
+                    const ok = await copyText(authLink)
+                    if (ok) store.toast(t('已复制授权链接'), 'success')
+                    else store.toast(t('复制失败，请长按文本手动复制'), 'danger')
                   }}
                 >
                   {t('复制链接')}

@@ -15,7 +15,7 @@
 #
 # 用法：./build-apk.sh [输出 APK 路径]
 #       RELEASE_TAG=v3.7.5-android.2 ./build-apk.sh
-#       （带 RELEASE_TAG 时 versionCode = (major*10000+minor*100+patch)*10+构建号、
+#       （带 RELEASE_TAG 时 versionCode = (major*10000+minor*100+patch)*1000+构建号、
 #          versionName = tag 去掉 v；App 的自有更新通道按这个 versionCode 判断新旧）
 set -euo pipefail
 

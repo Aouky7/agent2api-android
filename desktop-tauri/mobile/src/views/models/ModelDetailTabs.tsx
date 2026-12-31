@@ -40,6 +40,18 @@ function boolDraftOf(v: unknown): 'inherit' | 'on' | 'off' {
   return 'inherit'
 }
 
+function booleanDraftsOf(
+  caps: Record<string, unknown>,
+  overrideKeys: string[],
+): Record<string, 'inherit' | 'on' | 'off'> {
+  return {
+    supportsToolCall: overrideKeys.includes('supportsToolCall') ? boolDraftOf(caps.supportsToolCall) : 'inherit',
+    supportsImages: overrideKeys.includes('supportsImages') ? boolDraftOf(caps.supportsImages) : 'inherit',
+    supportsVideo: overrideKeys.includes('supportsVideo') ? boolDraftOf(caps.supportsVideo) : 'inherit',
+    supportsReasoning: overrideKeys.includes('supportsReasoning') ? boolDraftOf(caps.supportsReasoning) : 'inherit',
+  }
+}
+
 function capSourceLabel(src: unknown): string {
   switch (String(src || '')) {
     case 'upstream': return '上游'
@@ -88,14 +100,9 @@ export function CapabilitiesTab({
   const overrideKeys = overridesOf(model)
   const candidates = reasoningCandidates(model)
 
-  const [inputTokens, setInputTokens] = useState(() => tokenText(caps.maxInputTokens))
-  const [outputTokens, setOutputTokens] = useState(() => tokenText(caps.maxOutputTokens))
-  const [booleans, setBooleans] = useState<Record<string, 'inherit' | 'on' | 'off'>>(() => ({
-    supportsToolCall: boolDraftOf(caps.supportsToolCall),
-    supportsImages: boolDraftOf(caps.supportsImages),
-    supportsVideo: boolDraftOf(caps.supportsVideo),
-    supportsReasoning: boolDraftOf(caps.supportsReasoning),
-  }))
+  const [inputTokens, setInputTokens] = useState(() => overrideKeys.includes('maxInputTokens') ? tokenText(caps.maxInputTokens) : '')
+  const [outputTokens, setOutputTokens] = useState(() => overrideKeys.includes('maxOutputTokens') ? tokenText(caps.maxOutputTokens) : '')
+  const [booleans, setBooleans] = useState<Record<string, 'inherit' | 'on' | 'off'>>(() => booleanDraftsOf(caps, overrideKeys))
   const [levelsOverride, setLevelsOverride] = useState<string[] | null>(() => initialReasoningLevelsOverride(model, customProviders))
   const [newLevel, setNewLevel] = useState('')
   const [saving, setSaving] = useState(false)
@@ -103,14 +110,9 @@ export function CapabilitiesTab({
   const [error, setError] = useState('')
 
   useEffect(() => {
-    setInputTokens(tokenText(caps.maxInputTokens))
-    setOutputTokens(tokenText(caps.maxOutputTokens))
-    setBooleans({
-      supportsToolCall: boolDraftOf(caps.supportsToolCall),
-      supportsImages: boolDraftOf(caps.supportsImages),
-      supportsVideo: boolDraftOf(caps.supportsVideo),
-      supportsReasoning: boolDraftOf(caps.supportsReasoning),
-    })
+    setInputTokens(overrideKeys.includes('maxInputTokens') ? tokenText(caps.maxInputTokens) : '')
+    setOutputTokens(overrideKeys.includes('maxOutputTokens') ? tokenText(caps.maxOutputTokens) : '')
+    setBooleans(booleanDraftsOf(caps, overrideKeys))
     setLevelsOverride(initialReasoningLevelsOverride(model, customProviders))
     setError('')
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -276,11 +278,13 @@ export function CapabilitiesTab({
               inputMode='numeric'
               className='fc-input fc-mono'
               value={inputTokens}
-              placeholder={t('未声明')}
+              placeholder={tokenText(caps.maxInputTokens) || t('未声明')}
               onChange={e => setInputTokens(e.target.value.replace(/[^0-9]/g, ''))}
             />
             <span className='mm-hint'>
-              {overrideKeys.includes('maxInputTokens') ? t('已手动覆盖') : t('来源：上游 / 自动补齐')}
+              {overrideKeys.includes('maxInputTokens')
+                ? t('已手动覆盖')
+                : `${t('来源：上游 / 自动补齐')}${tokenText(caps.maxInputTokens) ? ` · ${t('当前')}：${tokenText(caps.maxInputTokens)}` : ''}`}
             </span>
           </div>
           <div className='mm-field'>
@@ -295,11 +299,13 @@ export function CapabilitiesTab({
               inputMode='numeric'
               className='fc-input fc-mono'
               value={outputTokens}
-              placeholder={t('未声明')}
+              placeholder={tokenText(caps.maxOutputTokens) || t('未声明')}
               onChange={e => setOutputTokens(e.target.value.replace(/[^0-9]/g, ''))}
             />
             <span className='mm-hint'>
-              {overrideKeys.includes('maxOutputTokens') ? t('已手动覆盖') : t('来源：上游 / 自动补齐')}
+              {overrideKeys.includes('maxOutputTokens')
+                ? t('已手动覆盖')
+                : `${t('来源：上游 / 自动补齐')}${tokenText(caps.maxOutputTokens) ? ` · ${t('当前')}：${tokenText(caps.maxOutputTokens)}` : ''}`}
             </span>
           </div>
         </div>

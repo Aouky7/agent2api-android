@@ -16,7 +16,7 @@ const UPDATE_CDN = 'https://cdn.agent2api.dev'
  * 自打包版（把网关打进 APK）不从上游更新通道拿包：官方 APK 与我们的签名不同，
  * 下载了也装不上，而且官方包没有本机网关。自打包版改成读我们自己的发布库
  * （GitHub Aouky7/agent2api-android）的最新 Release：
- *   · 发布 tag 形如 v3.7.5-android.2，对应 versionCode = (3*10000+7*100+5)*10+2；
+ *   · 发布 tag 形如 v3.7.5-android.2，对应 versionCode = (3*10000+7*100+5)*1000+2；
  *   · 与当前安装包的 versionCode（App.getInfo().build）比大小决定要不要更新；
  *   · 安装包是 Release 里名为 Agent2API-LocalGateway-*-arm64.apk 的资产，
  *     sha256 取资产的 digest 字段（没有就退回去读同名 .sha256 资产）。
@@ -103,11 +103,11 @@ function localDownloadAttempts(sourceUrl: string, config: UpdateChannelConfig): 
   return [...mirrors.map(m => ({ url: m.prefix + sourceUrl, sourceUrl, label: m.label })), direct]
 }
 
-async function fetchWithTimeout(
+async function fetchTextWithTimeout(
   input: string,
   init: RequestInit,
   signal?: AbortSignal,
-): Promise<Response> {
+): Promise<{ status: number; ok: boolean; text: string }> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), LOCAL_RELEASE_TIMEOUT_MS)
   const onAbort = () => controller.abort()
@@ -116,7 +116,10 @@ async function fetchWithTimeout(
     else signal.addEventListener('abort', onAbort, { once: true })
   }
   try {
-    return await fetch(input, { ...init, signal: controller.signal })
+    const response = await fetch(input, { ...init, signal: controller.signal })
+    // fetch 在收到响应头时就 resolve，超时计时必须覆盖完整正文读取（防止半开连接卡死 JSON 解析）
+    const text = await response.text()
+    return { status: response.status, ok: response.ok, text }
   } catch (error) {
     if (controller.signal.aborted && !(signal?.aborted)) {
       throw new Error('连接 GitHub 超时（10 秒），请检查网络或切换下载通道后重试')
@@ -299,7 +302,7 @@ export function isLocalReleaseAsset(url: string): boolean {
 }
 
 /**
- * 发布 tag → versionCode：v3.7.5-android.2 → (3*10000 + 7*100 + 5)*10 + 2 = 307052。
+ * 发布 tag → versionCode：v3.7.5-android.2 → (3*10000 + 7*100 + 5)*1000 + 2 = 30705002。
  * 与打包脚本 android-local/tools/build_apk.py 的算法一致。
  */
 export function releaseTagToCode(tag: string): number | null {
@@ -307,9 +310,9 @@ export function releaseTagToCode(tag: string): number | null {
   if (!m) return null
   const base = Number(m[1]) * 10000 + Number(m[2]) * 100 + Number(m[3])
   const build = m[4] ? Number(m[4]) : 0
-  // base*10 + 构建号：给每个上游版本留 10 个构建位，否则 3.7.5-android.2
-  // 会和 3.7.6-android.1 撞成同一个 versionCode（30707）
-  return base * 10 + build
+  // base*1000 + 构建号：给每个上游版本留 1000 个构建位（0–999），跨 patch 单调递增。
+  // 必须大于旧 base*10 序列（如 3.8.0-android.7 = 308007 < 3.8.0-android.8 = 30800008）。
+  return base * 1000 + build
 }
 
 /** 当前安装包的 versionCode（@capacitor/app：Android 上 build 就是 versionCode） */
@@ -324,14 +327,14 @@ async function currentVersionCode(): Promise<number> {
 }
 
 async function fetchLocalRelease(signal?: AbortSignal): Promise<LocalRelease | null> {
-  const res = await fetchWithTimeout(
+  const res = await fetchTextWithTimeout(
     LOCAL_RELEASES_LATEST,
     { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' },
     signal,
   )
   if (res.status === 404) return null
   if (!res.ok) throw new Error(`检查更新失败（GitHub HTTP ${res.status}）`)
-  return (await res.json()) as LocalRelease
+  return JSON.parse(res.text) as LocalRelease
 }
 
 async function readAssetSha256(
@@ -347,10 +350,8 @@ async function readAssetSha256(
   )
   if (checksum?.browser_download_url) {
     try {
-      const text = await (
-        await fetchWithTimeout(checksum.browser_download_url, {}, signal)
-      ).text()
-      value = (text.match(/[0-9a-fA-F]{64}/) ?? [''])[0]
+      const r = await fetchTextWithTimeout(checksum.browser_download_url, {}, signal)
+      value = r.ok ? (r.text.match(/[0-9a-fA-F]{64}/) ?? [''])[0] : ''
     } catch {
       value = ''
     }
@@ -387,8 +388,9 @@ async function localUpdateFromRelease(
   let sha256 = ''
   if (asset) sha256 = await readAssetSha256(release, asset, signal)
   const trusted = /^[0-9a-f]{64}$/.test(sha256)
+  // 有可安装资产与可信 sha256 才报「可更新」，避免提示可更新却跳外部网页（与 normalizeUpdateResult 口径一致）
   const hasUpdate =
-    latestCode !== null && code > 0 ? latestCode > code : null
+    latestCode !== null && code > 0 && asset && trusted ? latestCode > code : null
   return {
     currentVersion: APP_VERSION,
     latestVersion: tag,
@@ -481,14 +483,15 @@ export async function getCachedMobileUpdate(
   return normalizeUpdateResult(raw)
 }
 
-export async function checkMobileUpdate(): Promise<MobileUpdateInfo> {
+export async function checkMobileUpdate(signal?: AbortSignal): Promise<MobileUpdateInfo> {
   if (localGatewayAvailable()) {
-    const info = await localUpdateFromRelease(await fetchLocalRelease())
+    const info = await localUpdateFromRelease(await fetchLocalRelease(signal), signal)
     writeLocalUpdateCache(info)
     return info
   }
   const raw = await apiCall<RawCheckResult>(
     `/api/update/check?current=${encodeURIComponent(APP_VERSION)}`,
+    { signal, quiet: true },
   )
   if (raw.channelChanged && raw.checked === false) {
     throw new Error('更新通道已变化，请再次点击检查')

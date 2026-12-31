@@ -63,6 +63,9 @@ export function ChatView({ active = true }: { active?: boolean }) {
   const [modelSearch, setModelSearch] = useState('')
 
   const abortRef = useRef<AbortController | null>(null)
+  const runSeqRef = useRef(0)
+  const historyReqRef = useRef(0)
+  const manualStopRunRef = useRef<number | null>(null)
   const listRef = useRef<HTMLDivElement | null>(null)
   const loadedRefreshSeqRef = useRef(-1)
 
@@ -114,9 +117,25 @@ export function ChatView({ active = true }: { active?: boolean }) {
 
   const activeKeyObj = keys.find(k => k.id === selectedKeyId) || keys[0]
 
-  const startNewChat = () => {
+  /** 会话切换 / 新对话 / 新发送前调用：作废在途 run（递增 runSeq 使旧回调失效） */
+  const stopActiveRun = () => {
+    manualStopRunRef.current = null
     abortRef.current?.abort()
+    abortRef.current = null
+    runSeqRef.current += 1
     setStreaming(false)
+  }
+
+  /** 用户点击停止按钮：不递增 runSeq，允许把已流出正文保存到当前会话且不覆盖后续新 run */
+  const stopStreaming = () => {
+    if (!abortRef.current) return
+    manualStopRunRef.current = runSeqRef.current
+    abortRef.current.abort()
+  }
+
+  const startNewChat = () => {
+    stopActiveRun()
+    historyReqRef.current += 1
     setSessionId(`chat_${Date.now().toString(36)}`)
     setSessionTitle('新对话')
     setMessages([])
@@ -133,14 +152,18 @@ export function ChatView({ active = true }: { active?: boolean }) {
   }
 
   const loadHistorySession = async (id: string) => {
+    stopActiveRun()
+    const reqSeq = ++historyReqRef.current
     try {
       const detail = await getAssistantSession(id)
+      if (reqSeq !== historyReqRef.current) return
       setSessionId(detail.id)
       setSessionTitle(detail.title || '对话')
       setMessages(detail.messages || [])
       if (detail.model) setSelectedModel(detail.model)
       setPickerSheet(null)
     } catch (err) {
+      if (reqSeq !== historyReqRef.current) return
       store.toast(err instanceof Error ? err.message : '加载对话失败', 'danger')
     }
   }
@@ -148,7 +171,11 @@ export function ChatView({ active = true }: { active?: boolean }) {
   const handleSend = async (promptText?: string) => {
     const text = (promptText ?? input).trim()
     if (!text || streaming) return
+    stopActiveRun()
 
+    const runSessionId = sessionId
+    const runModel = selectedModel
+    const runTitle = messages.length === 0 ? text.slice(0, 22) : sessionTitle
     const userMsg: ChatMessage = {
       id: `u_${Date.now()}`,
       role: 'user',
@@ -168,25 +195,67 @@ export function ChatView({ active = true }: { active?: boolean }) {
     setMessages([...nextHistory, assistantPlaceholder])
     if (!promptText) setInput('')
     if (messages.length === 0) {
-      setSessionTitle(text.slice(0, 22))
+      setSessionTitle(runTitle)
     }
 
     const controller = new AbortController()
+    const myRunId = ++runSeqRef.current
     abortRef.current = controller
     setStreaming(true)
 
-    let accContent = ''
-    let accReasoning = ''
-
     const toolNotes: string[] = []
+    const allReasoning: string[] = []
+    let lastNonEmptyContent = ''
+    let visibleContent = ''
+    let latestRoundReasoning = ''
+
+    const formatReasoning = (currentRoundReasoning = '') => {
+      const parts = [...allReasoning]
+      if (currentRoundReasoning) parts.push(currentRoundReasoning)
+      const trace = toolNotes.length ? `[${toolNotes.join(' · ')}]\n` : ''
+      return `${trace}${parts.join('\n')}`.trim() ? `${trace}${parts.join('\n')}` : ''
+    }
+
+    /** 手动停止（非切换会话/新 run 作废）时保留部分正文并落盘到本 run 所属会话 */
+    const finishManualStop = () => {
+      if (myRunId !== runSeqRef.current || manualStopRunRef.current !== myRunId) return
+      manualStopRunRef.current = null
+      const content = visibleContent || lastNonEmptyContent
+      if (!content.trim()) {
+        setMessages(prev => prev.filter(m => m.id !== assistantMsgId))
+        return
+      }
+      const finalMessages: ChatMessage[] = [
+        ...nextHistory,
+        {
+          id: assistantMsgId,
+          role: 'assistant',
+          content,
+          reasoning: formatReasoning(latestRoundReasoning) || undefined,
+          createdAt: Date.now(),
+        },
+      ]
+      setMessages(finalMessages)
+      void saveAssistantSession(runSessionId, finalMessages, runModel, runTitle).catch(() => {})
+    }
+
+    const isInvalidated = () => myRunId !== runSeqRef.current
+
     try {
       const tools = await getEnabledAssistantTools()
+      if (controller.signal.aborted || isInvalidated()) {
+        finishManualStop()
+        return
+      }
       const wire: ChatMessage[] = nextHistory
         .filter(m => m.role === 'user' || m.role === 'assistant')
         .map(m => ({ id: m.id, role: m.role, content: m.content || '' }))
 
       for (let round = 0; round < 5; round++) {
-        if (controller.signal.aborted) return
+        if (controller.signal.aborted || isInvalidated()) {
+          finishManualStop()
+          return
+        }
         let roundContent = ''
         let roundReasoning = ''
         const callParts = new Map<number, { id?: string; name: string; args: string }>()
@@ -195,12 +264,19 @@ export function ChatView({ active = true }: { active?: boolean }) {
         await streamAssistantChat({
           apiKey: activeKeyObj?.key || '',
           messages: wire,
-          model: selectedModel || null,
+          model: runModel || null,
           tools: useTools ? (tools as unknown as Array<Record<string, unknown>>) : undefined,
           signal: controller.signal,
           onDelta: delta => {
-            if (delta.content) roundContent += delta.content
-            if (delta.reasoning) roundReasoning += delta.reasoning
+            if (controller.signal.aborted || myRunId !== runSeqRef.current) return
+            if (delta.content) {
+              roundContent += delta.content
+              lastNonEmptyContent = roundContent
+            }
+            if (delta.reasoning) {
+              roundReasoning += delta.reasoning
+              latestRoundReasoning = roundReasoning
+            }
             if (delta.toolCalls) {
               for (const part of delta.toolCalls) {
                 const idx = typeof part.index === 'number' ? part.index : 0
@@ -211,17 +287,25 @@ export function ChatView({ active = true }: { active?: boolean }) {
                 callParts.set(idx, cur)
               }
             }
-            const trace = toolNotes.length ? `[${toolNotes.join(' · ')}]\n` : ''
-            const shownReasoning = trace + roundReasoning
+            visibleContent = roundContent || visibleContent
+            const shownReasoning = formatReasoning(roundReasoning)
             setMessages(prev =>
               prev.map(m =>
                 m.id === assistantMsgId
-                  ? { ...m, content: roundContent || m.content, reasoning: shownReasoning }
+                  ? { ...m, content: visibleContent, reasoning: shownReasoning }
                   : m,
               ),
             )
           },
         })
+
+        if (controller.signal.aborted || isInvalidated()) {
+          finishManualStop()
+          return
+        }
+        if (roundReasoning.trim()) allReasoning.push(roundReasoning)
+        latestRoundReasoning = ''
+        if (roundContent.trim()) lastNonEmptyContent = roundContent
 
         const calls: ToolCallRecord[] = [...callParts.entries()]
           .sort((a, b) => a[0] - b[0])
@@ -229,48 +313,80 @@ export function ChatView({ active = true }: { active?: boolean }) {
           .filter(c => Boolean(c.name))
 
         if (!calls.length || !useTools) {
-          const finalReasoning = (toolNotes.length ? `[${toolNotes.join(' · ')}]\n` : '') + roundReasoning
+          const hitToolLimit = !useTools && calls.length > 0
+          const content =
+            roundContent ||
+            (hitToolLimit
+              ? '已达到工具查询轮次上限，请在新的一条消息里让我继续总结。'
+              : lastNonEmptyContent || '（已完成响应）')
+          const finalReasoning = formatReasoning()
           const finalMessages: ChatMessage[] = [
             ...nextHistory,
             {
               id: assistantMsgId,
               role: 'assistant',
-              content: roundContent || '（已完成响应）',
+              content,
               reasoning: finalReasoning || undefined,
               createdAt: Date.now(),
             },
           ]
           setMessages(finalMessages)
-          void saveAssistantSession(sessionId, finalMessages, selectedModel, sessionTitle).catch(() => {})
+          void saveAssistantSession(runSessionId, finalMessages, runModel, runTitle).catch(() => {})
           break
         }
 
         wire.push({ id: `at_${Date.now()}_${round}`, role: 'assistant', content: roundContent || '', toolCalls: calls })
         for (const call of calls) {
+          if (controller.signal.aborted || isInvalidated()) {
+            finishManualStop()
+            return
+          }
           const result = await runAssistantReadTool(call.name, call.arguments)
+          if (controller.signal.aborted || isInvalidated()) {
+            finishManualStop()
+            return
+          }
           toolNotes.push(result.label)
           wire.push({ id: `tr_${call.id}`, role: 'tool', content: result.text, toolCallId: call.id })
         }
         const trace = `[${toolNotes.join(' · ')}]`
+        const reasoningWithTrace = `${trace}${allReasoning.length ? `\n${allReasoning.join('\n')}` : ''}`
+        visibleContent = lastNonEmptyContent
         setMessages(prev =>
           prev.map(m =>
-            m.id === assistantMsgId ? { ...m, reasoning: `${trace}\n正在根据查询结果整理回答…` } : m,
+            m.id === assistantMsgId
+              ? { ...m, content: visibleContent, reasoning: `${reasoningWithTrace}\n正在根据查询结果整理回答…` }
+              : m,
           ),
         )
       }
     } catch (err) {
-      if (controller.signal.aborted) return
+      if (controller.signal.aborted || isInvalidated()) {
+        finishManualStop()
+        return
+      }
       const errMsg = err instanceof Error ? err.message : '请求失败'
-      setMessages(prev =>
-        prev.map(m =>
-          m.id === assistantMsgId
-            ? { ...m, content: accContent ? `${accContent}\n\n[错误: ${errMsg}]` : `请求失败：${errMsg}` }
-            : m,
-        ),
-      )
+      const partial = visibleContent || lastNonEmptyContent
+      const errContent = partial ? `${partial}\n\n[错误: ${errMsg}]` : `请求失败：${errMsg}`
+      const finalMessages: ChatMessage[] = [
+        ...nextHistory,
+        {
+          id: assistantMsgId,
+          role: 'assistant',
+          content: errContent,
+          reasoning: formatReasoning(latestRoundReasoning) || undefined,
+          createdAt: Date.now(),
+        },
+      ]
+      if (myRunId === runSeqRef.current && abortRef.current === controller) {
+        setMessages(finalMessages)
+        void saveAssistantSession(runSessionId, finalMessages, runModel, runTitle).catch(() => {})
+      }
     } finally {
-      setStreaming(false)
-      abortRef.current = null
+      if (abortRef.current === controller) {
+        abortRef.current = null
+        if (myRunId === runSeqRef.current) setStreaming(false)
+      }
     }
   }
 
@@ -535,7 +651,7 @@ export function ChatView({ active = true }: { active?: boolean }) {
             <button
               type='button'
               onPointerDown={e => e.preventDefault()}
-              onClick={() => abortRef.current?.abort()}
+              onClick={stopStreaming}
               style={{
                 width: 38,
                 height: 38,
@@ -586,6 +702,10 @@ export function ChatView({ active = true }: { active?: boolean }) {
         <AssistantSettingsSheet
           modelOptions={models.filter(m => m.enabled !== false).map(m => m.id).filter(Boolean) as string[]}
           onClose={() => setAssistantSettingsOpen(false)}
+          onSaved={savedCfg => {
+            if (savedCfg.model) setSelectedModel(savedCfg.model)
+            if (savedCfg.apiKeyId) setSelectedKeyId(savedCfg.apiKeyId)
+          }}
         />
       ) : null}
 <BottomSheet
@@ -662,7 +782,9 @@ export function ChatView({ active = true }: { active?: boolean }) {
                   trailing={active ? <TonalChip tone='primary'>当前</TonalChip> : null}
                   onClick={() => {
                     setSelectedModel(id)
-                    void saveAssistantConfig({ model: id }).catch(() => {})
+                    void saveAssistantConfig({ model: id }).catch(err => {
+                      store.toast(err instanceof Error ? err.message : '保存模型选择失败', 'danger')
+                    })
                     setPickerSheet(null)
                   }}
                 />
@@ -698,7 +820,9 @@ export function ChatView({ active = true }: { active?: boolean }) {
                   onClick={() => {
                     if (k.id) {
                       setSelectedKeyId(k.id)
-                      void saveAssistantConfig({ apiKeyId: k.id }).catch(() => {})
+                      void saveAssistantConfig({ apiKeyId: k.id }).catch(err => {
+                        store.toast(err instanceof Error ? err.message : '保存 Key 选择失败', 'danger')
+                      })
                     }
                     setPickerSheet(null)
                   }}

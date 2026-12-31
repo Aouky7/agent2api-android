@@ -107,22 +107,28 @@ function buildHeaders(extra?: Record<string, string>): Record<string, string> {
   return headers
 }
 
-const refreshInFlight = new Map<string, Promise<boolean>>()
+const refreshInFlight = new Map<string, Promise<'ok' | 'invalid' | 'transient'>>()
 
 function requireCurrentServer(identity: string): void {
   if (serverIdentity() !== identity) throw new DOMException('服务器已切换', 'AbortError')
 }
 
 async function tryRefresh(): Promise<boolean> {
+  return (await refreshSessionOutcome()) === 'ok'
+}
+
+async function refreshSessionOutcome(): Promise<'ok' | 'invalid' | 'transient'> {
   const identity = serverIdentity()
   const pending = refreshInFlight.get(identity)
   if (pending) return pending
-  const request = doRefresh(identity).finally(() => refreshInFlight.delete(identity))
+  const request = doRefresh(identity).finally(() => {
+    if (refreshInFlight.get(identity) === request) refreshInFlight.delete(identity)
+  })
   refreshInFlight.set(identity, request)
   return request
 }
 
-async function doRefresh(identity: string): Promise<boolean> {
+async function doRefresh(identity: string): Promise<'ok' | 'invalid' | 'transient'> {
   const serverId = activeServerId()
   const auth = readServerAuth(serverId)
   const headers = buildHeaders({ 'Content-Type': 'application/json' })
@@ -136,22 +142,25 @@ async function doRefresh(identity: string): Promise<boolean> {
       headers,
       body: '{}',
     })
-    if (!response.ok) return false
+    if (!response.ok) {
+      // 仅 refresh 凭据被服务端明确拒绝时才视为失效；5xx/429/代理错误属于临时故障，不能删 30 天 refresh
+      return response.status === 401 ? 'invalid' : 'transient'
+    }
     const payload = (await response.json().catch(() => null)) as
       | { data?: { accessToken?: string; refreshToken?: string; expiresIn?: number } }
       | null
-    if (serverIdentity() !== identity) return false
+    if (serverIdentity() !== identity) return 'transient'
     const data = payload?.data
     if (data?.accessToken && data?.refreshToken) {
       storeServerAuth(serverId, data.accessToken, data.refreshToken, data.expiresIn)
     } else if (!isPackaged()) {
       notifyManagementSessionChanged(serverId)
     } else {
-      return false
+      return 'transient'
     }
-    return true
+    return 'ok'
   } catch {
-    return false
+    return 'transient'
   }
 }
 
@@ -199,9 +208,9 @@ async function requestApi<T>(
         path === '/api/accounts/checkin' ||
         path === '/api/checkin-activity'))
 
-  const management = managementSessionGeneration()
   await ensureFreshSession()
   requireCurrentServer(identity)
+  const management = managementSessionGeneration()
   if (noAuthReplay && managementSessionGeneration() !== management) {
     throw new ApiError('管理会话已变化，请重新操作', 401, 'panel_login_required')
   }
@@ -254,17 +263,18 @@ async function requestApi<T>(
   }
   markNetworkSuccess(identity)
 
-  if (response.status === 401 && !init.quiet) {
+  if (response.status === 401) {
     const type = readErrorType(payload)
     if (type === 'panel_login_required') {
-      const refreshed = retry && (await tryRefresh())
+      const outcome = retry ? await refreshSessionOutcome() : 'transient'
       requireCurrentServer(identity)
-      if (refreshed && !noAuthReplay) return requestApi<T>(path, init, identity, false)
-      if (!refreshed) {
+      if (outcome === 'ok' && !noAuthReplay) return requestApi<T>(path, init, identity, false)
+      // 只有 refresh 确实被服务端拒绝才清理并踢回登录页；弱网/5xx 抖动保留凭证交由上层重试
+      if (outcome === 'invalid' && !init.quiet) {
         clearPanelAuth()
         onAuthLost?.('login')
       }
-    } else if (type === 'invalid_api_key' && init.apiKey === undefined) {
+    } else if (type === 'invalid_api_key' && init.apiKey === undefined && !init.quiet) {
       onAuthLost?.('key')
     }
   }

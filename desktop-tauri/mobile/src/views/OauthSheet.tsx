@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   fetchOauthSettings,
   pollOauthBindState,
@@ -20,6 +20,7 @@ export function OauthSheet({ onClose }: { onClose: () => void }) {
   const [saved, setSaved] = useState<OauthSettingsData | null>(null)
   const [busy, setBusy] = useState(false)
   const [binding, setBinding] = useState<'google' | 'github' | 'oidc' | null>(null)
+  const mountedRef = useRef(true)
 
   const [publicBaseUrl, setPublicBaseUrl] = useState('')
   const [gEnabled, setGEnabled] = useState(false)
@@ -65,13 +66,23 @@ export function OauthSheet({ onClose }: { onClose: () => void }) {
   const load = () => {
     setBusy(true)
     fetchOauthSettings()
-      .then(applyData)
-      .catch(err => store.toast(err instanceof Error ? err.message : '加载设置失败', 'danger'))
-      .finally(() => setBusy(false))
+      .then(data => {
+        if (mountedRef.current) applyData(data)
+      })
+      .catch(err => {
+        if (mountedRef.current) store.toast(err instanceof Error ? err.message : '加载设置失败', 'danger')
+      })
+      .finally(() => {
+        if (mountedRef.current) setBusy(false)
+      })
   }
 
   useEffect(() => {
+    mountedRef.current = true
     load()
+    return () => {
+      mountedRef.current = false
+    }
   }, [])
 
   const origin = publicBaseUrl.trim().replace(/\/+$/, '') || (isPackaged() ? apiBase() : window.location.origin)
@@ -160,6 +171,7 @@ export function OauthSheet({ onClose }: { onClose: () => void }) {
   }
 
   const handleBind = async (provider: 'google' | 'github' | 'oidc') => {
+    if (binding || !mountedRef.current) return
     setBinding(provider)
     try {
       const { state, authorizeUrl } = await startOauthBind({
@@ -167,11 +179,23 @@ export function OauthSheet({ onClose }: { onClose: () => void }) {
         origin,
         patch: buildPatch(),
       })
+      if (!mountedRef.current) return
       void openExternalUrl(authorizeUrl)
       const startedAt = Date.now()
-      while (Date.now() - startedAt < 180_000) {
+      let pollFailures = 0
+      while (mountedRef.current && Date.now() - startedAt < 180_000) {
         await new Promise(resolve => setTimeout(resolve, 1200))
-        const poll = await pollOauthBindState(state)
+        if (!mountedRef.current) return
+        let poll: Awaited<ReturnType<typeof pollOauthBindState>>
+        try {
+          poll = await pollOauthBindState(state)
+        } catch (err) {
+          pollFailures += 1
+          if (pollFailures >= 5) throw err
+          continue
+        }
+        if (!mountedRef.current) return
+        pollFailures = 0
         if (poll.status === 'pending') continue
         if (poll.status === 'done') {
           load()
@@ -181,15 +205,15 @@ export function OauthSheet({ onClose }: { onClose: () => void }) {
         store.toast(poll.error || '绑定失败', 'danger')
         return
       }
-      store.toast('绑定超时，请重试', 'danger')
+      if (mountedRef.current) store.toast('绑定超时，请重试', 'danger')
     } catch (err) {
-      store.toast(err instanceof Error ? err.message : '无法发起绑定', 'danger')
+      if (mountedRef.current) store.toast(err instanceof Error ? err.message : '无法发起绑定', 'danger')
     } finally {
-      setBinding(null)
+      if (mountedRef.current) setBinding(null)
     }
   }
 
-  const locked = busy || !saved
+  const locked = busy || !saved || binding !== null
 
   return (
     <BottomSheet open title='第三方登录 (OAuth)' onClose={onClose}>

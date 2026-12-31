@@ -150,7 +150,7 @@ export function RoutingView({ active = true }: { active?: boolean }) {
     else closeSubImmediate()
   }, [closeSubImmediate])
 
-  useBackLayer(Boolean(sub) && tab === 'config', requestCloseSub)
+  useBackLayer(active && Boolean(sub) && tab === 'config', requestCloseSub)
 
   const openSub = (next: RouteSub) => {
     subDirtyRef.current = false
@@ -297,7 +297,7 @@ export function RoutingView({ active = true }: { active?: boolean }) {
       >
         {tab === 'replay' ? (
           <ReplayPanel
-            active={tab === 'replay'}
+            active={active && tab === 'replay'}
             initialModel={replayInitialModel}
             onOpenModelConfig={openModelConfigFromReplay}
           />

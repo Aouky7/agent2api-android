@@ -239,7 +239,7 @@ jobs:
           m = re.match(r'^v?(\d+)\.(\d+)\.(\d+)-android\.(\d+)$', tag)
           assert m, f'bad RELEASE_TAG: {tag}'
           expected_name = tag.lstrip('vV')
-          expected_code = (int(m.group(1)) * 10000 + int(m.group(2)) * 100 + int(m.group(3))) * 10 + int(m.group(4))
+          expected_code = (int(m.group(1)) * 10000 + int(m.group(2)) * 100 + int(m.group(3))) * 1000 + int(m.group(4))
 
           z = zipfile.ZipFile(apk)
           root, _, _ = axml.parse_axml(z.read('AndroidManifest.xml'))

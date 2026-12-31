@@ -227,8 +227,18 @@ export function AuthGateView({ mode }: { mode: 'login' | 'key' }) {
   const [oauthBusy, setOauthBusy] = useState<'google' | 'github' | 'oidc' | null>(null)
   const [error, setError] = useState('')
   const genRef = useRef(0)
+  const oauthGenRef = useRef(0)
+  const oauthAliveRef = useRef(true)
   const statusKnownRef = useRef(false)
   const expiryRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+
+  useEffect(() => {
+    oauthAliveRef.current = true
+    return () => {
+      oauthAliveRef.current = false
+      oauthGenRef.current += 1
+    }
+  }, [])
 
   const prepareCaptcha = async (options?: { preserveError?: boolean }) => {
     const mine = ++genRef.current
@@ -286,6 +296,7 @@ export function AuthGateView({ mode }: { mode: 'login' | 'key' }) {
   }
 
   useEffect(() => {
+    oauthGenRef.current += 1
     setBusy(false)
     statusKnownRef.current = false
     setStatusKnown(false)
@@ -308,10 +319,41 @@ export function AuthGateView({ mode }: { mode: 'login' | 'key' }) {
 
   const handleSubmit = async () => {
     if (mode === 'key') {
-      if (!apiKey.trim()) return
-      storeApiKey(apiKey.trim())
-      store.setAuthLost(null)
-      await store.refresh(true)
+      if (!apiKey.trim() || busy) return
+      const candidateKey = apiKey.trim()
+      const id = serverIdentity()
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 10_000)
+      setBusy(true)
+      setError('')
+      try {
+        const response = await fetch(url('/v1/models'), {
+          headers: {
+            Accept: 'application/json',
+            Authorization: `Bearer ${candidateKey}`,
+            'x-api-key': candidateKey,
+          },
+          signal: controller.signal,
+        })
+        if (serverIdentity() !== id) return
+        if (!response.ok) {
+          setError(`网关 Key 无效或无访问权限（HTTP ${response.status}），请核对后重试`)
+          return
+        }
+        storeApiKey(candidateKey)
+        store.setAuthLost(null)
+        await store.refresh(true)
+      } catch (err) {
+        if (serverIdentity() !== id) return
+        setError(
+          controller.signal.aborted
+            ? '网关 Key 验证超时，请检查网络或网关地址后重试'
+            : `网关 Key 验证失败（无法连接网关）：${err instanceof Error ? err.message : String(err)}`,
+        )
+      } finally {
+        clearTimeout(timer)
+        setBusy(false)
+      }
       return
     }
     if (!username.trim() || !password || busy) return
@@ -344,18 +386,34 @@ export function AuthGateView({ mode }: { mode: 'login' | 'key' }) {
       window.location.href = `/api/panel/oauth/start?provider=${encodeURIComponent(oauthProvider)}&origin=${encodeURIComponent(window.location.origin)}&next=%2Fm`
       return
     }
+    const id = serverIdentity()
+    const mine = ++oauthGenRef.current
+    const isCurrent = () => oauthAliveRef.current && oauthGenRef.current === mine && serverIdentity() === id
     setOauthBusy(oauthProvider)
     try {
       const origin = apiBase()
       const { state, authorizeUrl } = await startOauthLoginUrl(oauthProvider, origin)
+      if (!isCurrent()) return
       void openExternalUrl(authorizeUrl)
       const startedAt = Date.now()
-      while (Date.now() - startedAt < 180_000) {
+      let pollFailures = 0
+      while (Date.now() - startedAt < 180_000 && isCurrent()) {
         await new Promise(resolve => setTimeout(resolve, 1200))
-        const res = await pollOauthLoginState(state)
+        if (!isCurrent()) return
+        let res: Awaited<ReturnType<typeof pollOauthLoginState>>
+        try {
+          res = await pollOauthLoginState(state)
+        } catch (err) {
+          pollFailures += 1
+          if (pollFailures >= 5) throw err
+          continue
+        }
+        if (!isCurrent()) return
+        pollFailures = 0
         if (res.status === 'pending') continue
         if (res.status === 'done' && res.ticket) {
           const auth = await exchangeOauthTicket(res.ticket)
+          if (!isCurrent()) return
           if ('error' in auth) {
             setError(auth.error)
             return
@@ -368,11 +426,11 @@ export function AuthGateView({ mode }: { mode: 'login' | 'key' }) {
         setError(res.error || '第三方登录失败')
         return
       }
-      setError('第三方登录超时，请重试')
+      if (isCurrent()) setError('第三方登录超时，请重试')
     } catch (err) {
-      setError(err instanceof Error ? err.message : '无法发起第三方登录')
+      if (isCurrent()) setError(err instanceof Error ? err.message : '无法发起第三方登录')
     } finally {
-      setOauthBusy(null)
+      if (isCurrent()) setOauthBusy(null)
     }
   }
 

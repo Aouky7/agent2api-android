@@ -489,7 +489,7 @@ export function ReplayPanel({
   const [detailNotice, setDetailNotice] = useState('')
   const [now, setNow] = useState(() => Date.now())
 
-  useBackLayer(Boolean(detailRow), () => {
+  useBackLayer(active && Boolean(detailRow), () => {
     setDetailRow(null)
     setDetailTarget(null)
     setDetailNotice('')

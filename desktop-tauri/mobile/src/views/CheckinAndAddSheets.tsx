@@ -14,6 +14,7 @@ import {
   type DynamicLoginMethod,
   type DynamicLoginStart,
 } from '../core/api'
+import { ApiError } from '../core/client'
 import { formatRelativeTime, providerDisplayName } from '../core/format'
 import { t } from '../core/i18n'
 import { openExternalUrl } from '../core/servers'
@@ -81,12 +82,16 @@ export function CheckinSheet({ onClose }: { onClose: () => void }) {
     []
 
   const handleRunAll = async () => {
-    if (busyAll) return
+    if (busyAll || busyId) return
     setBusyAll(true)
     try {
       const res = await runCheckin()
       const ok = (res.succeeded ?? 0) + (res.alreadyDone ?? 0)
-      store.toast(`一键签到完成：成功 ${ok} 个${checkinStoppedNote(res)}`, 'success')
+      const failed = res.failed ?? 0
+      store.toast(
+        `一键签到完成：成功 ${ok} 个${failed > 0 ? `，失败 ${failed} 个` : ''}${checkinStoppedNote(res)}`,
+        failed > 0 ? 'danger' : 'success',
+      )
       await reload()
     } catch (err) {
       store.toast(err instanceof Error ? err.message : '签到失败', 'danger')
@@ -96,11 +101,16 @@ export function CheckinSheet({ onClose }: { onClose: () => void }) {
   }
 
   const handleRunOne = async (id: string) => {
-    if (busyId) return
+    if (busyId || busyAll) return
     setBusyId(id)
     try {
-      await runCheckin(id)
-      store.toast('已执行账号签到', 'success')
+      const res = await runCheckin(id)
+      const failed = res.failed ?? 0
+      const failRow = res.results?.find(row => row.outcome === 'failed' || row.outcome === 'error') || res.results?.[0]
+      store.toast(
+        failed > 0 ? failRow?.message || `签到未成功（失败 ${failed} 个）` : '已执行账号签到',
+        failed > 0 ? 'danger' : 'success',
+      )
       await reload()
     } catch (err) {
       store.toast(err instanceof Error ? err.message : '签到失败', 'danger')
@@ -118,7 +128,7 @@ export function CheckinSheet({ onClose }: { onClose: () => void }) {
         <button
           type='button'
           className='fc-btn is-primary is-sm is-pill'
-          disabled={busyAll || todayEligible === 0}
+          disabled={busyAll || Boolean(busyId) || todayEligible === 0}
           onClick={handleRunAll}
         >
           {busyAll ? '签到中…' : '全部签到'}
@@ -204,7 +214,7 @@ export function CheckinSheet({ onClose }: { onClose: () => void }) {
                   <button
                     type='button'
                     className='fc-btn is-tonal is-sm is-pill'
-                    disabled={busyId === acc.id}
+                    disabled={busyAll || busyId !== null}
                     onClick={() => void handleRunOne(acc.id)}
                   >
                     {busyId === acc.id ? '执行中…' : '签到'}
@@ -257,7 +267,9 @@ export function AddAccountSheet({
   const activeFlowRef = useRef('')
 
   const oauthFlowToken = loginFlow?.state || loginFlow?.flow || ''
-  activeFlowRef.current = oauthFlowToken || smsFlow
+  useEffect(() => {
+    activeFlowRef.current = oauthFlowToken || smsFlow
+  }, [oauthFlowToken, smsFlow])
 
   const cancelActiveFlow = useCallback(() => {
     const token = activeFlowRef.current
@@ -302,25 +314,68 @@ export function AddAccountSheet({
   useEffect(() => {
     if (!oauthFlowToken) return
     const controller = new AbortController()
-    const timer = setInterval(async () => {
-      try {
-        const res = await waitDynamicLogin(oauthFlowToken, controller.signal)
-        if (res.done && res.saved) {
-          clearInterval(timer)
-          activeFlowRef.current = ''
-          store.toast(t('账号授权成功'), 'success')
-          void store.refresh(true)
-          onClose()
-        } else if (res.error) {
-          clearInterval(timer)
-          activeFlowRef.current = ''
-          setStatusMsg(res.error)
-        }
-      } catch {
-        /* ignore transient poll error */
+    let stopped = false
+    let inFlight = false
+    let failures = 0
+    const deadline = Date.now() + 5 * 60 * 1000
+    const timer = setInterval(() => {
+      if (stopped || inFlight || controller.signal.aborted) return
+      if (Date.now() >= deadline) {
+        stopped = true
+        clearInterval(timer)
+        activeFlowRef.current = ''
+        setStatusMsg(t('登录授权超时，请重新发起授权'))
+        return
       }
+      inFlight = true
+      void (async () => {
+        try {
+          const res = await waitDynamicLogin(oauthFlowToken, controller.signal)
+          if (stopped || controller.signal.aborted) return
+          failures = 0
+          if (res.done) {
+            stopped = true
+            clearInterval(timer)
+            activeFlowRef.current = ''
+            if (res.error) {
+              setStatusMsg(res.error)
+            } else {
+              setLoginFlow(null)
+              setStatusMsg('')
+              store.toast(t('账号授权成功'), 'success')
+              void store.refresh(true)
+              onClose()
+            }
+          } else if (res.error) {
+            stopped = true
+            clearInterval(timer)
+            activeFlowRef.current = ''
+            setStatusMsg(res.error)
+          }
+        } catch (err) {
+          if (stopped || controller.signal.aborted) return
+          const message = err instanceof Error ? err.message : ''
+          if ((err instanceof ApiError && err.status === 404) || /登录任务不存在|已过期/.test(message)) {
+            stopped = true
+            clearInterval(timer)
+            activeFlowRef.current = ''
+            setStatusMsg(t('登录任务已过期，请重新发起授权'))
+            return
+          }
+          failures += 1
+          if (failures >= 8) {
+            stopped = true
+            clearInterval(timer)
+            activeFlowRef.current = ''
+            setStatusMsg(t('网络异常导致登录状态查询失败，请检查网络后重新发起授权'))
+          }
+        } finally {
+          inFlight = false
+        }
+      })()
     }, loginFlow?.pollIntervalMs || 2000)
     return () => {
+      stopped = true
       clearInterval(timer)
       controller.abort()
     }

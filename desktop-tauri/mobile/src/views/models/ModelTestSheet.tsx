@@ -43,6 +43,12 @@ import { InlinePicker } from './shared'
 
 type ProtocolOption = { id: TestProtocol; label: string }
 
+function promptDefaultForProtocol(proto: TestProtocol): string {
+  if (proto === 'images_generations') return DEFAULT_MOBILE_IMAGE_GENERATE_PROMPT
+  if (proto === 'images_edits') return DEFAULT_MOBILE_IMAGE_EDIT_PROMPT
+  return defaultPromptForProtocol(proto)
+}
+
 export function ModelTestSheet({
   model,
   initialMode = 'connectivity',
@@ -100,7 +106,7 @@ export function ModelTestSheet({
   }, [provider, modelId])
 
   const [protocol, setProtocol] = useState<TestProtocol>(initialProto)
-  const [prompt, setPrompt] = useState(() => defaultPromptForProtocol(initialProto))
+  const [prompt, setPrompt] = useState(() => promptDefaultForProtocol(initialProto))
   const [systemPrompt, setSystemPrompt] = useState('')
   const [reasoning, setReasoning] = useState('')
   const [stream, setStream] = useState(true)
@@ -172,7 +178,7 @@ export function ModelTestSheet({
     if (prevModelKeyRef.current === key) return
     prevModelKeyRef.current = key
     setProtocol(initialProto)
-    setPrompt(defaultPromptForProtocol(initialProto))
+    setPrompt(promptDefaultForProtocol(initialProto))
     setSystemPrompt('')
     setReasoning('')
     setStream(true)
@@ -274,7 +280,7 @@ export function ModelTestSheet({
         protocol,
         accountId: accountId || undefined,
         apiKey: pickApiKeyFor(keys, provider, modelId, apiKeyId) || undefined,
-        prompt: prompt.trim() || defaultPromptForProtocol(protocol),
+        prompt: prompt.trim() || promptDefaultForProtocol(protocol),
         systemPrompt: systemPrompt.trim() || undefined,
         reasoning: reasoning.trim() || undefined,
         stream,
@@ -390,14 +396,10 @@ export function ModelTestSheet({
               <ConnectedButtonGroup
                 value={protocol}
                 onChange={next => {
-                  const prevDefault = defaultPromptForProtocol(protocol)
+                  const prevDefault = promptDefaultForProtocol(protocol)
                   setProtocol(next)
                   if (!prompt.trim() || prompt.trim() === prevDefault) {
-                    setPrompt(protocol === 'images_generations'
-                      ? DEFAULT_MOBILE_IMAGE_GENERATE_PROMPT
-                      : protocol === 'images_edits'
-                        ? DEFAULT_MOBILE_IMAGE_EDIT_PROMPT
-                        : defaultPromptForProtocol(next))
+                    setPrompt(promptDefaultForProtocol(next))
                   }
                 }}
                 options={protocolOptions.map(o => ({ id: o.id, label: o.label }))}

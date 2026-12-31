@@ -35,6 +35,8 @@ export type AssistantConfig = {
   systemPromptEnabled?: boolean
   systemPrompt?: string
   tools?: Record<string, boolean>
+  titleModel?: string | null
+  titlePrompt?: string
 }
 
 export type AssistantSessionSummary = {
@@ -55,7 +57,7 @@ export async function fetchAssistantConfig(signal?: AbortSignal): Promise<Assist
 }
 
 export async function saveAssistantConfig(patch: Partial<AssistantConfig>): Promise<AssistantConfig> {
-  const current = await fetchAssistantConfig().catch(() => ({}))
+  const current = await fetchAssistantConfig()
   const merged = { ...current, ...patch }
   const payload = await apiCall<{ config?: AssistantConfig }>('/api/assistant/config', {
     method: 'PUT',
@@ -166,7 +168,7 @@ export async function streamAssistantChat(options: {
 
   await refreshPanelAuthIfExpiring()
   let response = await send()
-  if (response.status === 401 && (await refreshPanelAuth())) {
+  if (response.status === 401 && !options.apiKey && (await refreshPanelAuth())) {
     response = await send()
   }
 
@@ -187,58 +189,150 @@ export async function streamAssistantChat(options: {
     throw new ApiError(message || `HTTP ${response.status}`, response.status)
   }
 
+  // 服务端某些 Completion 分支在非 SSE 时返回 application/json（上游非流式或降级），需兼容解析
+  const contentType = response.headers.get('content-type') || ''
+  const incompleteMsg = '模型响应未完整结束，请重试'
+  const toToolChunks = (raw: unknown): Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }> | undefined => {
+    if (!Array.isArray(raw)) return undefined
+    return raw.map(item => {
+      const rec = (item || {}) as { index?: unknown; id?: unknown; function?: { name?: unknown; arguments?: unknown } }
+      return {
+        index: typeof rec.index === 'number' ? rec.index : undefined,
+        id: typeof rec.id === 'string' ? rec.id : undefined,
+        function: {
+          name: typeof rec.function?.name === 'string' ? rec.function.name : undefined,
+          arguments: typeof rec.function?.arguments === 'string' ? rec.function.arguments : undefined,
+        },
+      }
+    })
+  }
+
+  if (contentType.includes('application/json')) {
+    const text = await response.text()
+    if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+    let data: { error?: { message?: string } | string; choices?: Array<{ message?: { content?: string; reasoning_content?: string; reasoning?: string; tool_calls?: unknown }; finish_reason?: string }> }
+    try {
+      data = JSON.parse(text)
+    } catch {
+      throw new ApiError(incompleteMsg, 502)
+    }
+    if (data?.error) {
+      throw new ApiError(typeof data.error === 'string' ? data.error : data.error.message || '上游返回错误', 500)
+    }
+    const choice = Array.isArray(data?.choices) ? data.choices[0] : undefined
+    if (!choice?.message) throw new ApiError(incompleteMsg, 502)
+    const msg = choice.message
+    const toolCalls = toToolChunks(msg.tool_calls)
+    options.onDelta({
+      content: typeof msg.content === 'string' ? msg.content : undefined,
+      reasoning: typeof msg.reasoning_content === 'string' ? msg.reasoning_content : msg.reasoning,
+      toolCalls,
+    })
+    if (!choice.finish_reason && !toolCalls?.length && !msg.content) throw new ApiError(incompleteMsg, 502)
+    return
+  }
+
   const reader = response.body.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
+  let finished = false
+  let finishReason = ''
+  let sawAnyPayload = false
+  // 内部单独累积工具片段用于收尾完整性校验（不影响给上层按分片回调）
+  const callAcc = new Map<number, { id: string; name: string; args: string }>()
 
-  while (true) {
-    const { value, done } = await reader.read()
-    if (done) break
-    buffer += decoder.decode(value, { stream: true })
-    const lines = buffer.split(/\r?\n/)
-    buffer = lines.pop() || ''
-    for (const rawLine of lines) {
-      const line = rawLine.trim()
-      if (!line.startsWith('data:')) continue
-      const dataText = line.slice(5).trim()
-      if (!dataText || dataText === '[DONE]') continue
-      try {
-        const chunk = JSON.parse(dataText) as {
-          error?: { message?: string } | string
-          choices?: Array<{
-            delta?: {
-              content?: string
-              reasoning_content?: string
-              reasoning?: string
-              tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }>
-            }
-          }>
+  const handleFrame = (frame: string): void => {
+    if (finished) return
+    const data = frame.split(/\r?\n/).filter(l => l.trim().startsWith('data:'))
+      .map(l => l.trim().slice(5).trimStart()).join('\n').trim()
+    if (!data) return
+    if (data === '[DONE]') { finished = true; return }
+    let chunk: {
+      error?: { message?: string } | string
+      choices?: Array<{
+        finish_reason?: string | null
+        delta?: {
+          content?: string
+          reasoning_content?: string
+          reasoning?: string
+          tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }>
         }
-        if (chunk.error) {
-          const errMsg =
-            typeof chunk.error === 'string'
-              ? chunk.error
-              : chunk.error.message || '上游流式返回错误'
-          throw new ApiError(errMsg, 500)
-        }
-        const delta = chunk.choices?.[0]?.delta
-        if (delta) {
-          const content = typeof delta.content === 'string' ? delta.content : undefined
-          const reasoning =
-            typeof delta.reasoning_content === 'string'
-              ? delta.reasoning_content
-              : typeof delta.reasoning === 'string'
-                ? delta.reasoning
-                : undefined
-          const toolCalls = Array.isArray(delta.tool_calls) ? delta.tool_calls : undefined
-          if (content || reasoning || (toolCalls && toolCalls.length)) {
-            options.onDelta({ content, reasoning, toolCalls })
-          }
-        }
-      } catch (err) {
-        if (err instanceof ApiError) throw err
+      }>
+    }
+    try {
+      chunk = JSON.parse(data)
+    } catch {
+      throw new ApiError(incompleteMsg, 502)
+    }
+    if (chunk.error) {
+      throw new ApiError(typeof chunk.error === 'string' ? chunk.error : chunk.error.message || '上游流式返回错误', 500)
+    }
+    sawAnyPayload = true
+    const choice = chunk.choices?.[0]
+    if (typeof choice?.finish_reason === 'string' && choice.finish_reason) finishReason = choice.finish_reason
+    const delta = choice?.delta
+    if (!delta) return
+    const content = typeof delta.content === 'string' ? delta.content : undefined
+    const reasoning =
+      typeof delta.reasoning_content === 'string'
+        ? delta.reasoning_content
+        : typeof delta.reasoning === 'string'
+          ? delta.reasoning
+          : undefined
+    const toolCalls = Array.isArray(delta.tool_calls) ? delta.tool_calls : undefined
+    if (toolCalls) {
+      toolCalls.forEach((part, i) => {
+        const idx = typeof part.index === 'number' && Number.isSafeInteger(part.index) ? part.index : i
+        const cur = callAcc.get(idx) || { id: '', name: '', args: '' }
+        if (part.id) cur.id = part.id
+        if (part.function?.name) cur.name += part.function.name
+        if (part.function?.arguments) cur.args += part.function.arguments
+        callAcc.set(idx, cur)
+      })
+    }
+    if (content || reasoning || (toolCalls && toolCalls.length)) {
+      options.onDelta({ content, reasoning, toolCalls })
+    }
+  }
+
+  try {
+    while (!finished) {
+      const { value, done } = await reader.read()
+      if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+      buffer += done ? decoder.decode() : decoder.decode(value, { stream: true })
+      let boundary = /\r?\n\r?\n/.exec(buffer)
+      while (boundary && !finished) {
+        const frame = buffer.slice(0, boundary.index)
+        buffer = buffer.slice(boundary.index + boundary[0].length)
+        handleFrame(frame)
+        boundary = /\r?\n\r?\n/.exec(buffer)
+      }
+      if (done) {
+        if (!finished && buffer.trim()) handleFrame(buffer)
+        break
       }
     }
+    if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+    // 连接中途断开（既没有 [DONE] 也没有 finish_reason）或只有空响应时，按未完整结束处理，不静默当成成功
+    if (!finished && !finishReason && (!sawAnyPayload || callAcc.size > 0)) {
+      throw new ApiError(incompleteMsg, 502)
+    }
+    // 工具调用参数必须是完整可解析的 JSON 对象才允许上层执行
+    if (callAcc.size > 0) {
+      const calls = [...callAcc.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v)
+      for (const c of calls) {
+        if (!c.name) throw new ApiError(incompleteMsg, 502)
+        try {
+          const parsed = JSON.parse(c.args || '{}')
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('bad args')
+        } catch {
+          throw new ApiError(incompleteMsg, 502)
+        }
+      }
+    }
+  } finally {
+    await reader.cancel().catch(() => {})
+    reader.releaseLock()
   }
 }
 
@@ -411,24 +505,26 @@ export type ForwardingBundle = {
   reasoningCollapse: boolean
   corsEnabled: boolean
   quotaApiEnabled: boolean
+  retryLoaded?: boolean
+  timeoutsLoaded?: boolean
 }
 
 export async function fetchForwardingBundle(signal?: AbortSignal): Promise<ForwardingBundle> {
   const [ac, retry, timeouts, san, priv, ka, dev, rc, cors, quotaApi] = await Promise.all([
     apiCall<{ autoContinue?: boolean; autoContinueMaxRounds?: number }>('/api/auto-continue', {
       signal,
-    }).catch(() => ({})),
+    }).catch((err) => { if (signal?.aborted) throw err; return {} }),
     apiCall<{
       retryCount?: number
       retryCrossProviderCount?: number
       retryIntervalSeconds?: number
-    }>('/api/retry', { signal }).catch(() => ({})),
+    }>('/api/retry', { signal }).catch((err) => { if (signal?.aborted) throw err; return {} }),
     apiCall<{
       connectTimeoutSeconds?: number
       headersTimeoutSeconds?: number
       streamIdleTimeoutSeconds?: number
       bodyTimeoutSeconds?: number
-    }>('/api/timeouts', { signal }).catch(() => ({})),
+    }>('/api/timeouts', { signal }).catch((err) => { if (signal?.aborted) throw err; return {} }),
     apiCall<{ sanitizeBlacklistFingerprints?: boolean }>('/api/sanitize', { signal }).catch(
       () => ({}),
     ),
@@ -464,6 +560,9 @@ export async function fetchForwardingBundle(signal?: AbortSignal): Promise<Forwa
     ),
     corsEnabled: Boolean((cors as { corsEnabled?: boolean }).corsEnabled),
     quotaApiEnabled: Boolean((quotaApi as { quotaApiEnabled?: boolean }).quotaApiEnabled),
+    retryLoaded: typeof (retry as { retryCount?: unknown }).retryCount === 'number',
+    timeoutsLoaded: typeof (timeouts as { connectTimeoutSeconds?: unknown }).connectTimeoutSeconds === 'number'
+      && typeof (timeouts as { streamIdleTimeoutSeconds?: unknown }).streamIdleTimeoutSeconds === 'number',
   }
 }
 

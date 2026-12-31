@@ -159,6 +159,14 @@ export function PricingSheet({
       setMode('same_as')
       setSameAs(ref)
       setTab('model')
+    } else {
+      setMode('custom')
+      setPriceCurrency(data?.currency === 'cny' ? 'cny' : 'usd')
+      setInputPrice('')
+      setOutputPrice('')
+      setCacheReadPrice('')
+      setCacheWritePrice('')
+      setSameAs('')
     }
   }
 
@@ -182,6 +190,7 @@ export function PricingSheet({
         payload.price = null
         payload.sameAs = sameAs.trim()
       } else {
+        const existingPrice = data?.modelPrices?.[key]
         const parseNonNeg = (v: string) => {
           const t = v.trim()
           if (!t) return 0
@@ -195,6 +204,9 @@ export function PricingSheet({
           cacheRead: parseNonNeg(cacheReadPrice),
           cacheWrite: parseNonNeg(cacheWritePrice),
           currency: priceCurrency,
+          ...(existingPrice?.tiers?.length ? { tiers: existingPrice.tiers } : {}),
+          ...(existingPrice?.peak ? { peak: existingPrice.peak } : {}),
+          ...(existingPrice?.cacheWrite1h ? { cacheWrite1h: existingPrice.cacheWrite1h } : {}),
         }
         payload.sameAs = null
       }
@@ -238,7 +250,14 @@ export function PricingSheet({
     try {
       await refreshMobileFxRate()
       const fresh = await fetchModelPricing().catch(() => null)
-      if (fresh) applyLoaded(fresh)
+      if (fresh) {
+        setData(prev => prev ? { ...prev, fx: fresh.fx, currency: fresh.currency } : prev)
+        syncPricingDisplay({
+          currency: fresh.currency,
+          exchangeRate: fresh.fx?.rate,
+          fx: fresh.fx,
+        })
+      }
       store.toast('汇率已刷新', 'success')
     } catch (err) {
       store.toast(err instanceof Error ? err.message : '刷新汇率失败', 'danger')
@@ -249,6 +268,7 @@ export function PricingSheet({
 
   const overrides = Object.entries(data?.modelPrices || {})
   const sameAsList = Object.entries(data?.modelSameAs || {})
+  const existingTargetPrice = data?.modelPrices?.[targetKey.trim()]
 
   return (
     <BottomSheet
@@ -346,7 +366,7 @@ export function PricingSheet({
                 className='fc-input fc-mono'
                 value={targetKey}
                 placeholder='workbuddy/claude-sonnet-4-5'
-                onChange={e => setTargetKey(e.currentTarget.value)}
+                onChange={e => loadKeyDraft(e.currentTarget.value)}
                 style={{ marginTop: 6 }}
               />
             </label>
@@ -391,6 +411,11 @@ export function PricingSheet({
                       onChange={e => setCacheWritePrice(e.currentTarget.value)} style={{ marginTop: 4 }} />
                   </label>
                 </div>
+                {existingTargetPrice && (existingTargetPrice.tiers?.length || existingTargetPrice.peak) ? (
+                  <div style={{ fontSize: 11.5, color: 'var(--fc-text-secondary)' }}>
+                    此模型含电脑端配置的阶梯/峰谷价，保存基础单价不会清除这些进阶配置
+                  </div>
+                ) : null}
               </div>
             ) : null}
             {mode === 'same_as' ? (

@@ -19,6 +19,8 @@ import java.io.OutputStream;
 
 @CapacitorPlugin(name = "ImageSaver")
 public class ImageSaverPlugin extends Plugin {
+    private final java.util.concurrent.ExecutorService executor = java.util.concurrent.Executors.newSingleThreadExecutor();
+
     @PluginMethod
     public void save(PluginCall call) {
         String data = call.getString("data", "");
@@ -39,6 +41,11 @@ public class ImageSaverPlugin extends Plugin {
             catch (Exception error) { call.reject("无法打开保存文件窗口：" + error.getMessage()); }
             return;
         }
+        final String dataStr = data;
+        executor.execute(() -> writeMediaStore(call, name, mime, dataStr));
+    }
+
+    private void writeMediaStore(PluginCall call, String name, String mime, String data) {
         Uri uri = null;
         try {
             byte[] bytes = Base64.decode(data, Base64.DEFAULT);
@@ -77,13 +84,22 @@ public class ImageSaverPlugin extends Plugin {
             call.resolve(canceled);
             return;
         }
-        try (OutputStream output = getContext().getContentResolver().openOutputStream(uri)) {
-            if (output == null) throw new Exception("无法打开图片文件");
-            output.write(Base64.decode(call.getString("data", ""), Base64.DEFAULT));
-            JSObject saved = new JSObject();
-            saved.put("saved", true);
-            saved.put("uri", uri.toString());
-            call.resolve(saved);
-        } catch (Exception error) { call.reject("保存图片失败：" + error.getMessage()); }
+        final String dataStr = call.getString("data", "");
+        executor.execute(() -> {
+            try (OutputStream output = getContext().getContentResolver().openOutputStream(uri)) {
+                if (output == null) throw new Exception("无法打开图片文件");
+                output.write(Base64.decode(dataStr, Base64.DEFAULT));
+                JSObject saved = new JSObject();
+                saved.put("saved", true);
+                saved.put("uri", uri.toString());
+                call.resolve(saved);
+            } catch (Exception error) { call.reject("保存图片失败：" + error.getMessage()); }
+        });
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        executor.shutdownNow();
+        super.handleOnDestroy();
     }
 }

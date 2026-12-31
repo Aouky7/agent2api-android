@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useState } from 'react'
 import { formatCompact, formatNumber } from '../core/format'
 import { t } from '../core/i18n'
 import {
@@ -13,11 +13,10 @@ import {
 } from '../core/stats'
 
 /** 图表宽度跟随容器（窄屏不缩放文字）。 */
-export function useElementWidth<T extends HTMLElement>(fallback = 330): [RefObject<T | null>, number] {
-  const ref = useRef<T | null>(null)
+export function useElementWidth<T extends HTMLElement>(fallback = 330): [(node: T | null) => void, number] {
+  const [node, setNode] = useState<T | null>(null)
   const [width, setWidth] = useState(fallback)
   useEffect(() => {
-    const node = ref.current
     if (!node) return
     const update = () => {
       const next = Math.round(node.getBoundingClientRect().width)
@@ -28,8 +27,8 @@ export function useElementWidth<T extends HTMLElement>(fallback = 330): [RefObje
     const observer = new ResizeObserver(update)
     observer.observe(node)
     return () => observer.disconnect()
-  }, [])
-  return [ref, width]
+  }, [node])
+  return [setNode, width]
 }
 
 function axisTickText(value: number, metric: TrendMetric): string {

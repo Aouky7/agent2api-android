@@ -37,6 +37,7 @@ export function SettingsMobileUpdateCard() {
   const platform = nativePlatform()
   const selfUpdate = canSelfUpdate()
   const mountedRef = useRef(true)
+  const cancelledByUserRef = useRef(false)
 
   const [updatePhase, setUpdatePhase] = useState<
     'idle' | 'checking' | 'latest' | 'available' | 'downloading' | 'downloaded'
@@ -116,18 +117,24 @@ export function SettingsMobileUpdateCard() {
       void openExternalUrl(resolveUpdatePageUrl(updateInfo?.pageUrl))
       return
     }
+    cancelledByUserRef.current = false
     setUpdatePhase('downloading')
     setUpdateErr('')
     setDlProgress({ received: 0, total: updateInfo.asset?.size || 0, percent: -1 })
     try {
-      await downloadApk(url, p => setDlProgress(p))
+      await downloadApk(url, p => {
+        if (mountedRef.current && !cancelledByUserRef.current) setDlProgress(p)
+      })
+      if (!mountedRef.current || cancelledByUserRef.current) return
       setUpdatePhase('downloaded')
       store.toast(t('新版本安装包下载完成'), 'success')
     } catch (err) {
-      setUpdateErr(err instanceof Error ? err.message : t('下载失败'))
+      if (!mountedRef.current) return
+      const msg = err instanceof Error ? err.message : ''
+      setUpdateErr(cancelledByUserRef.current || /已取消/.test(msg) ? '' : (msg || t('下载失败')))
       setUpdatePhase('available')
     } finally {
-      setDlProgress(null)
+      if (mountedRef.current) setDlProgress(null)
     }
   }
 
@@ -180,9 +187,13 @@ export function SettingsMobileUpdateCard() {
             type='button'
             className='fc-btn is-sm is-pill'
             onClick={async () => {
+              cancelledByUserRef.current = true
+              if (mountedRef.current) {
+                setUpdatePhase('available')
+                setDlProgress(null)
+                setUpdateErr('')
+              }
               await cancelApkDownload()
-              setUpdatePhase('available')
-              setDlProgress(null)
             }}
           >
             {t('取消')}

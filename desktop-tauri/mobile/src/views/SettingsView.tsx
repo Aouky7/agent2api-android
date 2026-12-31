@@ -24,7 +24,7 @@ const SETTINGS_MENU_ID = '__settings_menu'
  * 外层直接平铺各功能页面入口（总览、对话、模型、路由、Key、账号、签到、定时任务、插件、自定义底栏），
  * 账户、通知、通用、网关、数据等系统设置收进单独的「设置」一行里。
  */
-export function SettingsView({ active: _active = true }: { active?: boolean }) {
+export function SettingsView({ active = true }: { active?: boolean }) {
   const { navTabs } = useStore()
   const [categoryId, setCategoryId] = useState<string | null>(null)
   const [page, setPage] = useState<string | null>(null)
@@ -44,7 +44,7 @@ export function SettingsView({ active: _active = true }: { active?: boolean }) {
   }
 
   // Android 硬件返回键：子页 → 分类页（或设置目录）→ 外层功能页
-  useBackLayer(Boolean(categoryId || page), goBack)
+  useBackLayer(active && Boolean(categoryId || page), goBack)
 
   if (categoryId === SETTINGS_MENU_ID && !page) {
     return (

@@ -169,20 +169,31 @@ function CustomFetchBody({
   const [cleaning, setCleaning] = useState(false)
   const [importing, setImporting] = useState(false)
   const autoTriggered = useRef(false)
+  const fetchSeqRef = useRef(0)
+  const providerIdRef = useRef(providerId)
 
   useEffect(() => {
+    providerIdRef.current = providerId
+    fetchSeqRef.current += 1
+    setFetching(false)
     setUpstream(null)
     setPicked(new Set())
     setFetchError('')
     setTab('all')
+    return () => {
+      fetchSeqRef.current += 1
+    }
   }, [providerId])
 
   const runFetch = async () => {
     if (!providerId || fetching) return
+    const seq = ++fetchSeqRef.current
+    const pid = providerId
     setFetching(true)
     setFetchError('')
     try {
-      const res = await fetchCustomProviderUpstreamModels(providerId)
+      const res = await fetchCustomProviderUpstreamModels(pid)
+      if (seq !== fetchSeqRef.current || providerIdRef.current !== pid) return
       const seen = new Set<string>()
       const ids: string[] = []
       for (const raw of res?.models || []) {
@@ -196,9 +207,10 @@ function CustomFetchBody({
       setPicked(new Set(ids.filter(id => !localIds.has(id.toLowerCase()))))
       void upstreamLower
     } catch (err) {
+      if (seq !== fetchSeqRef.current || providerIdRef.current !== pid) return
       setFetchError(err instanceof Error ? err.message : t('拉取上游模型失败'))
     } finally {
-      setFetching(false)
+      if (seq === fetchSeqRef.current) setFetching(false)
     }
   }
 
@@ -271,14 +283,6 @@ function CustomFetchBody({
       const targets = new Set(ids.map(s => s.toLowerCase()))
       const modelsToKeep = localModels
         .filter(m => !targets.has(m.id.toLowerCase()))
-        .map(m => ({
-          id: m.id,
-          enabled: m.enabled,
-          reasoning: m.reasoning,
-          ...(m.protocol ? { protocol: m.protocol } : {}),
-          ...(m.imagesEditStyle ? { imagesEditStyle: m.imagesEditStyle } : {}),
-          ...(m.capabilities ? { capabilities: m.capabilities as Record<string, unknown> } : {}),
-        }))
       const mappingsToKeep = (draft.mappings || [])
         .filter(m => !targets.has(m.target.toLowerCase()))
       await saveCustomProviderModels({
@@ -512,7 +516,7 @@ function BuiltinFetchBody({
     const map = new Map<string, { id: string; label: string; count: number; enabledCount: number; refreshedAt: number }>()
     for (const p of manage?.providers || []) {
       if (!p.provider || isCustomProviderId(p.provider)) continue
-      map.set(p.provider, { id: p.provider, label: p.providerLabel || p.provider, count: p.count || 0, enabledCount: 0, refreshedAt: p.refreshedAt || 0 })
+      map.set(p.provider, { id: p.provider, label: p.providerLabel || p.provider, count: 0, enabledCount: 0, refreshedAt: p.refreshedAt || 0 })
     }
     for (const m of manage?.models || []) {
       const pid = m.provider || ''

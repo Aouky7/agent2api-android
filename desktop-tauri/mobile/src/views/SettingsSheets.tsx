@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import {
   changePanelPassword,
   clearLogs,
@@ -313,6 +313,22 @@ export function RequestsSheet({ onClose }: { onClose: () => void }) {
     void loadFilters()
   }, [])
 
+  const listSeqRef = useRef(0)
+  const listAbortRef = useRef<AbortController | null>(null)
+  const filterKeyRef = useRef('')
+  const detailSeqRef = useRef(0)
+  const detailAbortRef = useRef<AbortController | null>(null)
+
+  const currentFilterKey = `${filter}|${providerFilter}|${modelFilter}|${timeRange}`
+  filterKeyRef.current = currentFilterKey
+
+  const closeDetail = () => {
+    detailSeqRef.current += 1
+    detailAbortRef.current?.abort()
+    detailAbortRef.current = null
+    setSelected(null)
+  }
+
   const load = async (options?: {
     append?: boolean
     offset?: number
@@ -327,9 +343,18 @@ export function RequestsSheet({ onClose }: { onClose: () => void }) {
     const nextProvider = options?.provider ?? providerFilter
     const nextModel = options?.model ?? modelFilter
     const nextRange = options?.range ?? timeRange
+    const reqFilterKey = `${nextStatus}|${nextProvider}|${nextModel}|${nextRange}`
+    let controller: AbortController
+    let mySeq: number
     if (append) {
+      controller = new AbortController()
+      mySeq = listSeqRef.current
       setLoadingMore(true)
     } else {
+      listAbortRef.current?.abort()
+      listAbortRef.current = new AbortController()
+      controller = listAbortRef.current
+      mySeq = ++listSeqRef.current
       setBusy(true)
     }
     try {
@@ -342,7 +367,8 @@ export function RequestsSheet({ onClose }: { onClose: () => void }) {
         model: nextModel || undefined,
         start: bounds.start,
         end: bounds.end,
-      })
+      }, controller.signal)
+      if (controller.signal.aborted || mySeq !== listSeqRef.current || reqFilterKey !== filterKeyRef.current) return
       const extra = page as { currency?: 'usd' | 'cny'; exchangeRate?: number }
       if (extra.currency || extra.exchangeRate) {
         syncPricingDisplay({ currency: extra.currency, exchangeRate: extra.exchangeRate })
@@ -350,23 +376,30 @@ export function RequestsSheet({ onClose }: { onClose: () => void }) {
       const rows = page.entries || []
       setMatchedTotal(page.matched ?? page.total ?? (append ? offset + rows.length : rows.length))
       if (append) {
-        setEntries(prev => [...prev, ...rows])
+        setEntries(prev => {
+          const seen = new Set(prev.map(r => `${r.rowId ?? ''}:${r.id ?? ''}:${r.ts ?? ''}`))
+          return [...prev, ...rows.filter(r => !seen.has(`${r.rowId ?? ''}:${r.id ?? ''}:${r.ts ?? ''}`))]
+        })
       } else {
         setEntries(rows)
       }
     } catch {
-      /* ignore */
+      /* ignore aborted / stale */
     } finally {
-      if (append) {
-        setLoadingMore(false)
-      } else {
-        setBusy(false)
+      if (!controller.signal.aborted && mySeq === listSeqRef.current) {
+        if (append) setLoadingMore(false)
+        else setBusy(false)
       }
     }
   }
 
   useEffect(() => {
     void load({ append: false, offset: 0, status: filter, provider: providerFilter, model: modelFilter, range: timeRange })
+    return () => {
+      listSeqRef.current += 1
+      listAbortRef.current?.abort()
+      listAbortRef.current = null
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filter, providerFilter, modelFilter, timeRange])
 
@@ -400,10 +433,14 @@ export function RequestsSheet({ onClose }: { onClose: () => void }) {
   const selectedTimeLabel = REQ_TIME_OPTIONS.find(o => o.id === timeRange)?.label || '时间'
 
   const handleOpenDetail = async (row: RequestRow) => {
+    detailAbortRef.current?.abort()
+    const controller = new AbortController()
+    detailAbortRef.current = controller
+    const mySeq = ++detailSeqRef.current
     setSelected(row)
     try {
-      const full = await fetchRequestDetail({ rowId: row.rowId, id: row.id, ts: row.ts })
-      setSelected(full)
+      const full = await fetchRequestDetail({ rowId: row.rowId, id: row.id, ts: row.ts }, controller.signal)
+      if (!controller.signal.aborted && mySeq === detailSeqRef.current) setSelected(full)
     } catch {
       /* keep summary */
     }
@@ -416,7 +453,7 @@ export function RequestsSheet({ onClose }: { onClose: () => void }) {
       await clearRequests('all')
       setEntries([])
       setMatchedTotal(0)
-      setSelected(null)
+      closeDetail()
       setConfirmClearReq(false)
       void loadFilters()
       store.toast('已清空全部请求日志', 'success')
@@ -433,7 +470,7 @@ export function RequestsSheet({ onClose }: { onClose: () => void }) {
       <BottomSheet
         open
         title={selected ? '请求详情' : '请求日志'}
-        onClose={selected ? () => setSelected(null) : onClose}
+        onClose={selected ? closeDetail : onClose}
         fixedHeader={
           selected ? undefined : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -503,7 +540,7 @@ export function RequestsSheet({ onClose }: { onClose: () => void }) {
               className='fc-btn is-tonal is-sm is-pill'
               onClick={e => {
                 e.stopPropagation()
-                setSelected(null)
+                closeDetail()
               }}
             >
               返回列表
@@ -544,7 +581,7 @@ export function RequestsSheet({ onClose }: { onClose: () => void }) {
                 className='fc-btn is-sm is-pill'
                 onClick={e => {
                   e.stopPropagation()
-                  setSelected(null)
+                  closeDetail()
                 }}
               >
                 返回列表
@@ -964,43 +1001,59 @@ export function LogsSheet({ onClose }: { onClose: () => void }) {
 
 export function ForwardingConfigSheet({ onClose }: { onClose: () => void }) {
   const [bundle, setBundle] = useState<ForwardingBundle | null>(null)
-  const [retryCount, setRetryCount] = useState('2')
-  const [crossRetryCount, setCrossRetryCount] = useState('1')
-  const [connectTimeout, setConnectTimeout] = useState('15')
-  const [streamIdleTimeout, setStreamIdleTimeout] = useState('120')
+  const [retryCount, setRetryCount] = useState('')
+  const [crossRetryCount, setCrossRetryCount] = useState('')
+  const [connectTimeout, setConnectTimeout] = useState('')
+  const [streamIdleTimeout, setStreamIdleTimeout] = useState('')
   const [busy, setBusy] = useState(false)
+  const [loadNonce, setLoadNonce] = useState(0)
+  const [loadFailed, setLoadFailed] = useState(false)
 
   useEffect(() => {
+    let cancelled = false
+    setLoadFailed(false)
     fetchForwardingBundle()
       .then(b => {
+        if (cancelled) return
         setBundle(b)
-        if (b.retry.retryCount !== undefined) setRetryCount(String(b.retry.retryCount))
-        if (b.retry.retryCrossProviderCount !== undefined) {
-          setCrossRetryCount(String(b.retry.retryCrossProviderCount))
-        }
-        if (b.timeouts.connectTimeoutSeconds !== undefined) {
-          setConnectTimeout(String(b.timeouts.connectTimeoutSeconds))
-        }
-        if (b.timeouts.streamIdleTimeoutSeconds !== undefined) {
-          setStreamIdleTimeout(String(b.timeouts.streamIdleTimeoutSeconds))
-        }
+        setRetryCount(b.retry.retryCount !== undefined ? String(b.retry.retryCount) : '')
+        setCrossRetryCount(b.retry.retryCrossProviderCount !== undefined ? String(b.retry.retryCrossProviderCount) : '')
+        setConnectTimeout(b.timeouts.connectTimeoutSeconds !== undefined ? String(b.timeouts.connectTimeoutSeconds) : '')
+        setStreamIdleTimeout(b.timeouts.streamIdleTimeoutSeconds !== undefined ? String(b.timeouts.streamIdleTimeoutSeconds) : '')
+        setLoadFailed(!b.retryLoaded || !b.timeoutsLoaded)
       })
-      .catch(() => {})
-  }, [])
+      .catch(() => { if (!cancelled) setLoadFailed(true) })
+    return () => { cancelled = true }
+  }, [loadNonce])
 
   const handleSaveNumbers = async () => {
-    if (busy) return
+    if (busy || loadFailed || !bundle?.retryLoaded || !bundle?.timeoutsLoaded) return
+    const parseIntRange = (raw: string, min: number, max: number, label: string): number | null => {
+      const t = raw.trim()
+      if (!/^\d+$/.test(t)) {
+        store.toast(`${label}需填写 ${min}–${max} 的整数`, 'danger')
+        return null
+      }
+      const n = Number(t)
+      if (!Number.isInteger(n) || n < min || n > max) {
+        store.toast(`${label}需在 ${min}–${max} 之间`, 'danger')
+        return null
+      }
+      return n
+    }
+    const rc = parseIntRange(retryCount, 0, 100, '同提供商重试次数')
+    if (rc === null) return
+    const crc = parseIntRange(crossRetryCount, 0, 100, '跨提供商重试次数')
+    if (crc === null) return
+    const ct = parseIntRange(connectTimeout, 1, 3600, '连接超时')
+    if (ct === null) return
+    const sit = parseIntRange(streamIdleTimeout, 5, 86400, '流式空闲超时')
+    if (sit === null) return
     setBusy(true)
     try {
       await Promise.all([
-        saveRetrySettings({
-          retryCount: Math.max(0, Number(retryCount) || 0),
-          retryCrossProviderCount: Math.max(0, Number(crossRetryCount) || 0),
-        }),
-        saveTimeoutSettings({
-          connectTimeoutSeconds: Math.max(1, Number(connectTimeout) || 15),
-          streamIdleTimeoutSeconds: Math.max(5, Number(streamIdleTimeout) || 120),
-        }),
+        saveRetrySettings({ retryCount: rc, retryCrossProviderCount: crc }),
+        saveTimeoutSettings({ connectTimeoutSeconds: ct, streamIdleTimeoutSeconds: sit }),
       ])
       store.toast('已保存重试与超时设置', 'success')
     } catch (err) {
@@ -1020,7 +1073,7 @@ export function ForwardingConfigSheet({ onClose }: { onClose: () => void }) {
           type='button'
           className='fc-btn is-primary'
           style={{ width: '100%' }}
-          disabled={busy}
+          disabled={busy || loadFailed || !bundle?.retryLoaded || !bundle?.timeoutsLoaded}
           onClick={handleSaveNumbers}
         >
           {busy ? '保存中…' : '保存重试与超时数值'}
@@ -1028,6 +1081,12 @@ export function ForwardingConfigSheet({ onClose }: { onClose: () => void }) {
       }
     >
       <SectionHeader title='重试与超时（秒）' />
+      {loadFailed || !bundle?.retryLoaded || !bundle?.timeoutsLoaded ? (
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, fontSize: 12, color: 'var(--fc-danger)' }}>
+          <span>配置读取不完整，为避免覆盖原值已禁用保存</span>
+          <button type='button' className='fc-btn is-sm is-tonal' onClick={() => setLoadNonce(n => n + 1)}>重试</button>
+        </div>
+      ) : null}
       <CommonCard>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
           <div>
@@ -1079,7 +1138,7 @@ export function ForwardingConfigSheet({ onClose }: { onClose: () => void }) {
             <CommonSwitch
               checked={Boolean(bundle?.autoContinue?.autoContinue)}
               onChange={async next => {
-                const prev = bundle
+                const prevVal = Boolean(bundle?.autoContinue?.autoContinue)
                 setBundle(cur =>
                   cur ? { ...cur, autoContinue: { ...cur.autoContinue, autoContinue: next } } : cur,
                 )
@@ -1087,7 +1146,7 @@ export function ForwardingConfigSheet({ onClose }: { onClose: () => void }) {
                   await saveAutoContinue({ autoContinue: next })
                   store.toast('已更新自动续写', 'success')
                 } catch (err) {
-                  setBundle(prev)
+                  setBundle(cur => cur ? { ...cur, autoContinue: { ...cur.autoContinue, autoContinue: prevVal } } : cur)
                   store.toast(err instanceof Error ? err.message : '保存失败', 'danger')
                 }
               }}
@@ -1102,13 +1161,13 @@ export function ForwardingConfigSheet({ onClose }: { onClose: () => void }) {
             <CommonSwitch
               checked={Boolean(bundle?.developerRoleCompat)}
               onChange={async next => {
-                const prev = bundle
+                const prevVal = Boolean(bundle?.developerRoleCompat)
                 setBundle(cur => (cur ? { ...cur, developerRoleCompat: next } : cur))
                 try {
                   await saveCompatSwitch('developer-role-compat', next)
                   store.toast('已更新角色兼容', 'success')
                 } catch (err) {
-                  setBundle(prev)
+                  setBundle(cur => (cur ? { ...cur, developerRoleCompat: prevVal } : cur))
                   store.toast(err instanceof Error ? err.message : '保存失败', 'danger')
                 }
               }}

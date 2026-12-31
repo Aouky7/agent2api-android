@@ -184,9 +184,21 @@ export async function exportDatabaseToDevice(includeLogs: boolean, password: str
   const tables = parseHeader(response.headers.get('x-backup-tables'))
   const includedKeys = parseHeader(response.headers.get('x-backup-keys'))
   const filename = backupFilenameFromDisposition(response.headers.get('content-disposition'))
+  const hasNativeBackup = Capacitor.isPluginAvailable('BackupFile')
+  // 原生 BackupFile 插件上限 64MB 且需 Base64 过桥，先按 Content-Length / blob 体积拦截避免 WebView OOM
+  const NATIVE_BACKUP_MAX_BYTES = 64 * 1024 * 1024
+  if (hasNativeBackup) {
+    const lenHeader = Number(response.headers.get('content-length') || 0)
+    if (lenHeader > NATIVE_BACKUP_MAX_BYTES) {
+      throw new Error('备份包超过手机端导出上限（64MB）。请先关闭「包含历史请求日志」或清理更早的历史记录后再导出')
+    }
+  }
   const blob = await response.blob()
 
-  if (Capacitor.isPluginAvailable('BackupFile')) {
+  if (hasNativeBackup) {
+    if (blob.size > NATIVE_BACKUP_MAX_BYTES) {
+      throw new Error('备份包超过手机端导出上限（64MB）。请先关闭「包含历史请求日志」后再导出')
+    }
     const base64 = await blobToBase64(blob)
     const saved = await BackupFilePlugin.save({ data: base64, name: filename, mime: 'application/octet-stream' })
     if (!saved?.saved && saved?.canceled) {

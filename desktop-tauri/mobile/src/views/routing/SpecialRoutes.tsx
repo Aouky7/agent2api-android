@@ -1294,8 +1294,7 @@ function VisionRuleDialog({
     return [...choices, { value: key, label: visionLabel(view, ref), subtitle: undefined }]
   }
 
-  const setTargets = (targets: VisionTarget[]) =>
-    update({ targets, fallback: targets.length ? 'designated' : 'stop' })
+  const setTargets = (targets: VisionTarget[]) => update({ targets })
 
   const pickTarget = (key: string, reasoning = ''): VisionTarget | null => {
     const ref = parseVisionKey(key)

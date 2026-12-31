@@ -76,14 +76,16 @@ export function NotificationSheet({ onClose }: { onClose: () => void }) {
     patch: Record<string, unknown>,
     toastText: string,
     resetDraft = false,
-  ) => {
+  ): Promise<boolean> => {
     setBusy(true)
     try {
       const next = await saveNotifications(patch)
       applyData(next, resetDraft)
       store.toast(toastText, 'success')
+      return true
     } catch (err) {
       store.toast(err instanceof Error ? err.message : '保存失败', 'danger')
+      return false
     } finally {
       setBusy(false)
     }
@@ -239,7 +241,7 @@ export function NotificationSheet({ onClose }: { onClose: () => void }) {
             type='button'
             className='fc-btn is-primary is-sm is-pill'
             disabled={locked}
-            onClick={() => void handlePatch(buildDraft('webhook'), 'Webhook 设置已保存', true)}
+            onClick={() => void handlePatch(buildDraft('webhook'), 'Webhook 设置已保存').then(ok => { if (ok) setWhHeaders('') })}
           >
             保存
           </button>
@@ -308,7 +310,7 @@ export function NotificationSheet({ onClose }: { onClose: () => void }) {
             type='button'
             className='fc-btn is-primary is-sm is-pill'
             disabled={locked}
-            onClick={() => void handlePatch(buildDraft('telegram'), 'Telegram 设置已保存', true)}
+            onClick={() => void handlePatch(buildDraft('telegram'), 'Telegram 设置已保存').then(ok => { if (ok) setTgToken('') })}
           >
             保存
           </button>
@@ -378,7 +380,7 @@ export function NotificationSheet({ onClose }: { onClose: () => void }) {
             type='button'
             className='fc-btn is-primary is-sm is-pill'
             disabled={locked}
-            onClick={() => void handlePatch(buildDraft('bark'), 'Bark 设置已保存', true)}
+            onClick={() => void handlePatch(buildDraft('bark'), 'Bark 设置已保存').then(ok => { if (ok) setBarkKey('') })}
           >
             保存
           </button>

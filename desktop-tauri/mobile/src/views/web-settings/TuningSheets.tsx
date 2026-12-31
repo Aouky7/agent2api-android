@@ -406,15 +406,15 @@ export function RetentionSheet({ onClose, embedded = false }: { onClose: () => v
         return
       }
       setBusy(true)
-      let latest = data
-      for (const [k, v] of Object.entries(patch)) {
-        latest = await saveRetention({ [k]: v })
-      }
+      const latest = await saveRetention(patch)
       setData(latest)
       setInputs({})
       setConfirmShrink(false)
       store.toast(shrinking ? '保留上限已更新，超出部分已清理' : '数据保留设置已保存', 'success')
     } catch (e) {
+      reload()
+      setInputs({})
+      setConfirmShrink(false)
       store.toast(loadErrorMessage(e), 'danger')
     } finally {
       setBusy(false)

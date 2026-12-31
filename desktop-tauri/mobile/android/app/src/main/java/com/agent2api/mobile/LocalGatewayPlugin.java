@@ -142,7 +142,8 @@ public class LocalGatewayPlugin extends Plugin {
             }
         }
         editor.apply();
-        if (restart && (GatewayService.isRunning() || "starting".equals(GatewayService.getPhase()))) {
+        // 网关因端口占用等原因启动失败（failed）时，改端口同样要重启拉起；仅手动停止（stopped）保持关闭
+        if (restart && !"stopped".equals(GatewayService.getPhase())) {
             GatewayService.restart(getContext());
         }
         call.resolve(snapshot());

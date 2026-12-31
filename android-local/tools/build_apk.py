@@ -69,23 +69,22 @@ SKIP_EXACT = {
 OLD_ID = 'com.agent2api.mobile'
 NEW_ID = 'com.agent2api.local'
 NEW_LABEL = 'Agent2API 本地网关'
-DEFAULT_VERSION_CODE = 307050  # 未指定 RELEASE_TAG 时的兜底：3.7.5 的 base*10
+DEFAULT_VERSION_CODE = 307050  # 未指定 RELEASE_TAG 时的本地兜底
 
 
 def parse_release_tag(tag):
     """v3.7.5-android.2 → (307052, '3.7.5-android.2')。
 
     版本号算法要与移动端 src/core/updater.ts 的 releaseTagToCode 保持一致：
-    (major*10000 + minor*100 + patch)*10 + android 构建号。
-    乘 10 是给每个上游版本留构建位，避免 3.7.5-android.2 与 3.7.6-android.1
-    撞成同一个 versionCode。
+    (major*10000 + minor*100 + patch)*1000 + android 构建号。
+    乘 1000 给构建号留 0–999 位，保证跨补丁版本严格单调递增（且大于旧 *10 序列）。
     """
     m = re.match(r'^v?(\d+)\.(\d+)\.(\d+)(?:-android\.(\d+))?$', tag.strip(), re.I)
     if not m:
         raise SystemExit('RELEASE_TAG 格式不正确（应形如 v3.7.5-android.2）: %r' % tag)
     base = int(m.group(1)) * 10000 + int(m.group(2)) * 100 + int(m.group(3))
     build = int(m.group(4)) if m.group(4) else 0
-    return base * 10 + build, tag.strip().lstrip('vV')
+    return base * 1000 + build, tag.strip().lstrip('vV')
 
 
 def add_tree(zf, base, arc_prefix):

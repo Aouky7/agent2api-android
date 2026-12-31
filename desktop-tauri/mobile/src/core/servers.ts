@@ -51,7 +51,10 @@ export function parseServerInput(
   const base = normalizeBase(rawAddress)
   if (!base) return null
   const explicit = normalizeEntryPath(rawEntry)
-  if (explicit) return { base, entryPath: explicit }
+  if (explicit) {
+    // 与自动提取一致走 SAFE_ENTRY_RE：中文/控制符写入 x-panel-entry 头会在本地 fetch 抛 TypeError
+    return SAFE_ENTRY_RE.test(explicit) ? { base, entryPath: explicit } : null
+  }
   const trimmed = rawAddress.trim()
   const candidate = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed) ? trimmed : `http://${trimmed}`
   try {

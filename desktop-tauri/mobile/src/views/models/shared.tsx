@@ -1,6 +1,4 @@
 import { useState, type ReactNode } from 'react'
-import { useBackLayer } from '../../core/back-layers'
-import { useStore } from '../../core/store'
 import { t } from '../../core/i18n'
 import { BottomSheet } from '../../ui/components'
 import { GlyphIcon } from '../../ui/icons'
@@ -25,10 +23,6 @@ export function AppModal({
   children: ReactNode
   blockClose?: boolean
 }) {
-  const { sheet: globalSheet } = useStore()
-  useBackLayer(open && !globalSheet, () => {
-    if (!blockClose) onClose()
-  })
   return (
     <BottomSheet
       open={open}
@@ -96,7 +90,6 @@ export function InlinePicker<T extends string = string>({
   searchPlaceholder?: string
 }) {
   const [open, setOpen] = useState(false)
-  useBackLayer(open, () => setOpen(false))
   const current = options.find(o => o.value === value)
   return (
     <>

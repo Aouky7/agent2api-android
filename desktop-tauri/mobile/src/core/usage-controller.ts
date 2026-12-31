@@ -84,6 +84,7 @@ function resetIfServerChanged(): boolean {
   const key = serverIdentity()
   if (key === currentServerKey) return false
   currentServerKey = key
+  syncInflight = null
   lastResultsRev = ''
   startingSet.clear()
   clearPoll()

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   clearCheckinRecords,
   getCheckinRecords,
@@ -176,12 +176,15 @@ export function CheckinRecordsPanel({
   const [page, setPage] = useState(0)
   const [loading, setLoading] = useState(true)
   const [clearing, setClearing] = useState(false)
+  const [reloadTick, setReloadTick] = useState(0)
+  const loadSeqRef = useRef(0)
 
   useEffect(() => {
     setPage(0)
   }, [filters.range, filters.outcome, filters.kind, filters.provider, filters.keyword])
 
   const load = useCallback(async (signal?: AbortSignal) => {
+    const seq = ++loadSeqRef.current
     setLoading(true)
     try {
       const res = await getCheckinRecords(
@@ -192,14 +195,15 @@ export function CheckinRecordsPanel({
         },
         signal,
       )
+      if (signal?.aborted || seq !== loadSeqRef.current) return
       setRows(res.records || [])
       setTotal(res.total || 0)
     } catch (err) {
-      if (!signal?.aborted) {
+      if (!signal?.aborted && seq === loadSeqRef.current) {
         store.toast(err instanceof Error ? err.message : String(err), 'danger')
       }
     } finally {
-      if (!signal?.aborted) setLoading(false)
+      if (!signal?.aborted && seq === loadSeqRef.current) setLoading(false)
     }
   }, [filters, page])
 
@@ -207,7 +211,7 @@ export function CheckinRecordsPanel({
     const ac = new AbortController()
     void load(ac.signal)
     return () => ac.abort()
-  }, [load, refreshNonce])
+  }, [load, refreshNonce, reloadTick])
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
@@ -218,8 +222,8 @@ export function CheckinRecordsPanel({
       const res = await clearCheckinRecords(filters, all)
       onCloseClearPrompt()
       store.toast(t('已清理 {n} 条签到记录', { n: res.removed ?? 0 }), 'success')
-      setPage(0)
-      await load()
+      if (page === 0) setReloadTick(n => n + 1)
+      else setPage(0)
     } catch (err) {
       store.toast(err instanceof Error ? err.message : String(err), 'danger')
     } finally {

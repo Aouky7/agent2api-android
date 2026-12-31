@@ -19,7 +19,7 @@ let everConnected = false
 let shownInRound = false
 let graceTimer: ReturnType<typeof setTimeout> | null = null
 let probeTimer: ReturnType<typeof setInterval> | null = null
-let probeInFlight: Promise<boolean> | null = null
+let probeInFlight: { identity: string; promise: Promise<boolean> } | null = null
 let listenersInitialized = false
 
 let onToastHandler: ((message: string) => void) | null = null
@@ -190,9 +190,8 @@ export function markNetworkSuccess(identity = serverIdentity()): void {
 export async function probeMobileBackend(): Promise<boolean> {
   const srv = activeServer()
   if (!srv?.base) return false
-  if (probeInFlight) return probeInFlight
-
   const identity = serverIdentity()
+  if (probeInFlight && probeInFlight.identity === identity) return probeInFlight.promise
   patch({ probing: true })
 
   const run = (async () => {
@@ -223,14 +222,15 @@ export async function probeMobileBackend(): Promise<boolean> {
       return false
     } finally {
       if (timer !== null) clearTimeout(timer)
-      patch({ probing: false })
+      if (identity === serverIdentity()) patch({ probing: false })
     }
   })()
 
-  probeInFlight = run.finally(() => {
-    probeInFlight = null
+  const tracked = run.finally(() => {
+    if (probeInFlight?.promise === tracked) probeInFlight = null
   })
-  return probeInFlight
+  probeInFlight = { identity, promise: tracked }
+  return tracked
 }
 
 export function dismissMobileConnectionBanner(): void {

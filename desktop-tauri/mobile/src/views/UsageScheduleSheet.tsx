@@ -60,15 +60,25 @@ function parseAdvanced(
     return num
   }
 
-  const activeWindowMinutes = parseField('activeWindowMinutes', t('活跃窗口'), t('分钟'))
+  const activeWindowMinutes = toggles.activeRecheckEnabled
+    ? parseField('activeWindowMinutes', t('活跃窗口'), t('分钟'))
+    : base.activeWindowMinutes
   if (typeof activeWindowMinutes === 'string') return { error: activeWindowMinutes }
-  const activeRecheckSeconds = parseField('activeRecheckSeconds', t('补查间隔'), t('秒'))
+  const activeRecheckSeconds = toggles.activeRecheckEnabled
+    ? parseField('activeRecheckSeconds', t('补查间隔'), t('秒'))
+    : base.activeRecheckSeconds
   if (typeof activeRecheckSeconds === 'string') return { error: activeRecheckSeconds }
-  const idleMinIntervalMinutes = parseField('idleMinIntervalMinutes', t('空闲最短间隔'), t('分钟'))
+  const idleMinIntervalMinutes = toggles.idleThrottleEnabled
+    ? parseField('idleMinIntervalMinutes', t('空闲最短间隔'), t('分钟'))
+    : base.idleMinIntervalMinutes
   if (typeof idleMinIntervalMinutes === 'string') return { error: idleMinIntervalMinutes }
-  const sharedEgressStaggerSeconds = parseField('sharedEgressStaggerSeconds', t('同出口错峰间隔'), t('秒'))
+  const sharedEgressStaggerSeconds = toggles.sharedEgressStaggerEnabled
+    ? parseField('sharedEgressStaggerSeconds', t('同出口错峰间隔'), t('秒'))
+    : base.sharedEgressStaggerSeconds
   if (typeof sharedEgressStaggerSeconds === 'string') return { error: sharedEgressStaggerSeconds }
-  const disabledMinIntervalMinutes = parseField('disabledMinIntervalMinutes', t('已禁用账号最短间隔'), t('分钟'))
+  const disabledMinIntervalMinutes = base.disabledMode === 'throttle'
+    ? parseField('disabledMinIntervalMinutes', t('已禁用账号最短间隔'), t('分钟'))
+    : base.disabledMinIntervalMinutes
   if (typeof disabledMinIntervalMinutes === 'string') return { error: disabledMinIntervalMinutes }
 
   const value: UsageScheduleSettings = {

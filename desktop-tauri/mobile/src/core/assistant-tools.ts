@@ -121,8 +121,46 @@ const LABELS: Record<string, string> = {
 
 const STR = (v: unknown, max = 120): string => (typeof v === 'string' ? v.slice(0, max) : '')
 
-function clip(text: string, max = 18000): string {
-  return text.length > max ? `${text.slice(0, max)}\n…（结果过长，已截断，请缩小范围或用 limit/关键词重查）` : text
+/**
+ * 在序列化结果层面做结构化裁剪，保证输出始终是合法 JSON 且长度不超过 maxChars。
+ */
+export function compactForTool(data: unknown, maxChars = 18000): string {
+  const limit = maxChars > 0 ? maxChars : 18000
+  const full = JSON.stringify(data ?? null)
+  if (full.length <= limit) return full
+
+  const hint = '结果已裁剪，请用更具体的筛选/limit参数重查'
+  const prune = (value: unknown, arrayLimit: number, strLimit: number, depth: number): unknown => {
+    if (typeof value === 'string') return value.length > strLimit ? value.slice(0, strLimit) : value
+    if (Array.isArray(value)) {
+      return value.slice(0, arrayLimit).map(v => prune(v, arrayLimit, strLimit, depth - 1))
+    }
+    if (value && typeof value === 'object') {
+      if (depth <= 0) return '[深层对象已省略]'
+      const out: Record<string, unknown> = {}
+      for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+        out[k] = prune(v, arrayLimit, strLimit, depth - 1)
+      }
+      return out
+    }
+    return value ?? null
+  }
+  const wrap = (pruned: unknown): Record<string, unknown> => {
+    if (Array.isArray(pruned)) return { truncated: true, hint, items: pruned }
+    if (pruned && typeof pruned === 'object') {
+      return { ...(pruned as Record<string, unknown>), truncated: true, hint }
+    }
+    return { truncated: true, hint, data: pruned ?? null }
+  }
+
+  for (const strLimit of [2000, 800, 300, 120]) {
+    for (const arrayLimit of [200, 100, 50, 20, 10, 4, 1, 0]) {
+      const candidate = JSON.stringify(wrap(prune(data, arrayLimit, strLimit, 6)))
+      if (candidate.length <= limit) return candidate
+    }
+  }
+  const fallback = JSON.stringify({ truncated: true, hint })
+  return fallback.length <= limit ? fallback : '{}'
 }
 
 export async function getEnabledAssistantTools(): Promise<AssistantToolDef[]> {
@@ -279,14 +317,27 @@ export async function runAssistantReadTool(name: string, argsJson: string): Prom
       }
       case 'get_usage_report': {
         const range: StatsRange = args.range === '7' || args.range === '30' ? args.range : 'today'
-        data = await fetchStatsSummary(range)
+        const summary = await fetchStatsSummary(range)
+        // 只投影小体积核心字段，剔除 heatmap/dailyTrend/cacheTrend24h 等大数组
+        data = {
+          range: summary.range || range,
+          startDate: summary.startDate,
+          endDate: summary.endDate,
+          currency: summary.currency,
+          exchangeRate: summary.exchangeRate,
+          overview: summary.overview,
+          models: (summary.models || []).slice(0, 20),
+          providers: (summary.providers || []).slice(0, 15),
+          clients: (summary.clients || []).slice(0, 10),
+          truncatedNote: '已省略 heatmap/dailyTrend 等时间序列大数组，仅保留核心汇总与前若干排行',
+        }
         break
       }
       default:
         return { text: JSON.stringify({ error: `未支持的工具：${name}` }), label }
     }
 
-    return { text: clip(JSON.stringify(data)), label: count !== undefined ? `${label}（${count} 条）` : label, count }
+    return { text: compactForTool(data), label: count !== undefined ? `${label}（${count} 条）` : label, count }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
     return { text: JSON.stringify({ error: msg.slice(0, 400) }), label: `${label}（失败）` }

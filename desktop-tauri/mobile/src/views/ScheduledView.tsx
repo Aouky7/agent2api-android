@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   clearTaskJobRuns,
   createTaskJob,
@@ -122,7 +122,7 @@ export function ScheduledView({ active = true }: { active?: boolean }) {
   const [proxies, setProxies] = useState<TaskProxyOption[]>(() => getCachedScheduled()?.proxies ?? [])
   const [loading, setLoading] = useState(() => !getCachedScheduled() && Boolean(server?.base))
   const [keyword, setKeyword] = useState('')
-  const [busyJobId, setBusyJobId] = useState('')
+  const [busyJobIds, setBusyJobIds] = useState<Set<string>>(() => new Set())
 
   // 详情 / 编辑抽屉
   const [draft, setDraft] = useState<MobileJobDraft | null>(null)
@@ -132,6 +132,7 @@ export function ScheduledView({ active = true }: { active?: boolean }) {
   const [actionOutcome, setActionOutcome] = useState<SandboxOutcome | null>(null)
   const [runs, setRuns] = useState<TaskJobRun[]>([])
   const [runsLoading, setRunsLoading] = useState(false)
+  const runsSeqRef = useRef(0)
   const [confirmDelete, setConfirmDelete] = useState(false)
 
   // 选择器
@@ -207,15 +208,18 @@ export function ScheduledView({ active = true }: { active?: boolean }) {
   }, [jobs, keyword, pluginMap])
 
   const loadRuns = async (jobId: string) => {
+    const seq = ++runsSeqRef.current
     setRunsLoading(true)
     try {
       const res = await fetchTaskJobRuns(jobId, 50)
+      if (seq !== runsSeqRef.current) return
       setRuns(res.runs || [])
     } catch (err) {
+      if (seq !== runsSeqRef.current) return
       store.toast(err instanceof Error ? err.message : t('加载记录失败'), 'danger')
       setRuns([])
     } finally {
-      setRunsLoading(false)
+      if (seq === runsSeqRef.current) setRunsLoading(false)
     }
   }
 
@@ -223,6 +227,7 @@ export function ScheduledView({ active = true }: { active?: boolean }) {
     setActionOutcome(null)
     setConfirmDelete(false)
     setSheetTab('form')
+    setRuns([])
     setDraft(makeDraftFromJob(job, pluginMap.get(job.pluginId)))
     void loadRuns(job.id)
   }
@@ -235,6 +240,7 @@ export function ScheduledView({ active = true }: { active?: boolean }) {
     setActionOutcome(null)
     setConfirmDelete(false)
     setSheetTab('form')
+    runsSeqRef.current += 1
     setRuns([])
     setDraft(makeDraftFromPlugin(enabledPlugins[0]))
   }
@@ -311,19 +317,23 @@ export function ScheduledView({ active = true }: { active?: boolean }) {
   }
 
   const handleToggle = async (job: TaskJob, next: boolean) => {
-    setBusyJobId(job.id)
+    setBusyJobIds(prev => new Set(prev).add(job.id))
     try {
       await patchTaskJob(job.id, { enabled: next })
       await loadData(true)
     } catch (err) {
       store.toast(err instanceof Error ? err.message : t('切换状态失败'), 'danger')
     } finally {
-      setBusyJobId('')
+      setBusyJobIds(prev => {
+        const nextSet = new Set(prev)
+        nextSet.delete(job.id)
+        return nextSet
+      })
     }
   }
 
   const handleRunOrStop = async (job: TaskJob) => {
-    setBusyJobId(job.id)
+    setBusyJobIds(prev => new Set(prev).add(job.id))
     try {
       if (job.lastStatus === 'running') {
         await stopTaskJob(job.id)
@@ -340,7 +350,11 @@ export function ScheduledView({ active = true }: { active?: boolean }) {
       store.toast(err instanceof Error ? err.message : t('操作失败'), 'danger')
       await loadData(true)
     } finally {
-      setBusyJobId('')
+      setBusyJobIds(prev => {
+        const nextSet = new Set(prev)
+        nextSet.delete(job.id)
+        return nextSet
+      })
     }
   }
 
@@ -466,7 +480,7 @@ export function ScheduledView({ active = true }: { active?: boolean }) {
             const plugin = pluginMap.get(job.pluginId)
             const pluginAvailable = Boolean(plugin && plugin.enabled)
             const running = job.lastStatus === 'running'
-            const busy = busyJobId === job.id
+            const busy = busyJobIds.has(job.id)
             const summaryEntries = Object.entries(job.statusSummary || {})
             return (
               <RecordCard key={job.id} onClick={() => openJob(job)}>
@@ -624,6 +638,7 @@ export function ScheduledView({ active = true }: { active?: boolean }) {
 
             {draftPlugin ? (
               <ScheduledTaskForm
+                key={`${draft.id ?? 'new'}:${draft.pluginId}`}
                 plugin={draftPlugin}
                 values={draft.values}
                 savedSecrets={draft.savedSecrets}

@@ -26,6 +26,7 @@ import java.io.OutputStream;
 public class BackupFilePlugin extends Plugin {
     private static final int REQ_SAVE_BACKUP = 4712;
     private static final long MAX_BYTES = 64L * 1024 * 1024;
+    private final java.util.concurrent.ExecutorService executor = java.util.concurrent.Executors.newSingleThreadExecutor();
 
     @PluginMethod
     public void save(PluginCall call) {
@@ -36,21 +37,39 @@ public class BackupFilePlugin extends Plugin {
             call.reject("备份文件名或内容为空");
             return;
         }
-        final byte[] bytes;
-        try {
-            bytes = Base64.decode(data, Base64.DEFAULT);
-        } catch (IllegalArgumentException e) {
-            call.reject("备份内容解码失败");
+        // 先按 Base64 文本长度拦截超限文件，避免先解码出几十 MB byte[] 再拒绝；解码与写盘放到后台线程防卡 UI
+        if (data.length() > (MAX_BYTES * 4 / 3) + 4096) {
+            call.reject("备份文件体积超出支持范围（最大 64MB），请先关闭「包含历史请求日志」后重试");
             return;
         }
-        if (bytes.length == 0 || bytes.length > MAX_BYTES) {
-            call.reject("备份文件体积超出支持范围（0–64MB）");
-            return;
-        }
-
+        final String payload = data;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            saveViaMediaStore(call, name, bytes);
+            executor.execute(() -> {
+                byte[] bytes;
+                try {
+                    bytes = Base64.decode(payload, Base64.DEFAULT);
+                } catch (IllegalArgumentException e) {
+                    call.reject("备份内容解码失败");
+                    return;
+                }
+                if (bytes.length == 0 || bytes.length > MAX_BYTES) {
+                    call.reject("备份文件体积超出支持范围（0–64MB）");
+                    return;
+                }
+                saveViaMediaStore(call, name, bytes);
+            });
         } else {
+            byte[] bytes;
+            try {
+                bytes = Base64.decode(payload, Base64.DEFAULT);
+            } catch (IllegalArgumentException e) {
+                call.reject("备份内容解码失败");
+                return;
+            }
+            if (bytes.length == 0 || bytes.length > MAX_BYTES) {
+                call.reject("备份文件体积超出支持范围（0–64MB）");
+                return;
+            }
             saveViaSaf(call, name, bytes);
         }
     }
@@ -114,23 +133,31 @@ public class BackupFilePlugin extends Plugin {
                     canceled.put("canceled", true);
                     savedCall.resolve(canceled);
                 } else {
-                    try (OutputStream out = getContext().getContentResolver().openOutputStream(uri)) {
-                        if (out == null) throw new Exception("无法打开目标文件");
-                        out.write(bytes);
-                        out.flush();
-                        JSObject ret = new JSObject();
-                        ret.put("saved", true);
-                        ret.put("path", uri.toString());
-                        savedCall.resolve(ret);
-                    } catch (Exception e) {
-                        savedCall.reject("写入备份文件失败：" + e.getMessage());
-                    }
+                    executor.execute(() -> {
+                        try (OutputStream out = getContext().getContentResolver().openOutputStream(uri)) {
+                            if (out == null) throw new Exception("无法打开目标文件");
+                            out.write(bytes);
+                            out.flush();
+                            JSObject ret = new JSObject();
+                            ret.put("saved", true);
+                            ret.put("path", uri.toString());
+                            savedCall.resolve(ret);
+                        } catch (Exception e) {
+                            savedCall.reject("写入备份文件失败：" + e.getMessage());
+                        }
+                    });
                 }
                 freeSavedCall();
             }
             return;
         }
         super.handleOnActivityResult(requestCode, resultCode, data);
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        executor.shutdownNow();
+        super.handleOnDestroy();
     }
 
     private static String sanitizeName(String raw) {
