@@ -177,10 +177,6 @@ function scriptLabel(item: ScriptRecommendation): string {
   return item.label ? t(item.label) : item.name
 }
 
-function scriptStoreSourceKind(item: ScriptRecommendation): string {
-  if (item.publisher === 'official' || item.magpieOfficial || item.publisher === 'recommended' || item.magpieRecommended) return 'magpie_official'
-  return 'magpie_community'
-}
 
 /** 插件管理：已安装 / 可更新 / 提供商 / 定时任务 / 用量采集 / 商店。 */
 export function PluginsView({ active = true }: { active?: boolean }) {
@@ -586,9 +582,7 @@ export function PluginsView({ active = true }: { active?: boolean }) {
   const packs = installed?.packs || []
   const packUpdates = (installed?.updates || []).filter(item => item.available)
   const taskPlugins = tasks?.plugins || []
-  const taskUpdates = tasks?.updates || []
   const collectorPacks = collectors?.packs || []
-  const collectorUpdates = collectors?.updates || []
   const host = installed?.host || null
 
   const installedPackIds = useMemo(() => new Set(packs.map(pack => pack.id)), [packs])

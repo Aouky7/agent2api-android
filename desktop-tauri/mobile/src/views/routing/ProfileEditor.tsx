@@ -317,7 +317,6 @@ export function ProfileEditor({
   }
 
   const inherited = !isGlobal && mode === 'inherit'
-  const effectiveProfile = inherited ? workspace.inheritedProfile || profile : profile
   const globalStrategy = workspace.globalSettings?.routingStrategy || workspace.settings.routingStrategy
   const globalSticky = workspace.globalSettings?.routingSticky || workspace.settings.routingSticky
   const globalBusyPolicy = workspace.globalSettings?.routingBusyPolicy || workspace.settings.routingBusyPolicy || 'switch'
@@ -665,7 +664,6 @@ export function ProfileEditor({
 
         if (isGlobal) {
           const enabledIds = accounts.filter(a => a.enabled !== false).map(a => a.id)
-          const allEnabled = accounts.length > 0 && enabledIds.length === accounts.length
           const globalOrder = (profile.accountOrder[providerId] || []).length ? profile.accountOrder[providerId] : enabledIds
           const fullOrder = [
             ...globalOrder.filter(id => accounts.some(a => a.id === id)),

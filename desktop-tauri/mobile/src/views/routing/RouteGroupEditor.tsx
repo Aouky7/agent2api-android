@@ -492,7 +492,6 @@ export function RouteGroupEditor({
       {membersFiltered.map(member => {
         const idxInAll = group.members.findIndex(m => m.id === member.id)
         const providerLabel = providerDisplayName(member.provider)
-        const providerAccounts = accounts.filter(a => a.provider === member.provider)
         const effectiveIds = effectiveMemberAccountIds(member, accounts, sortingOrder[member.provider])
         const accountSummary =
           member.accountScope === 'all'

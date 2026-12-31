@@ -1,5 +1,5 @@
 import { apiCall } from './client'
-import type { TaskPlugin, TaskPluginsPayload } from '../../../ui-shared/task-plugins-types'
+import type { TaskPlugin } from '../../../ui-shared/task-plugins-types'
 import type {
   ScriptOperation,
   ScriptPackage,

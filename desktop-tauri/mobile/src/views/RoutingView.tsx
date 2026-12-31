@@ -22,7 +22,7 @@ import {
   type TitleView,
   type VisionView,
 } from '../core/api-routing-config'
-import { formatRelativeTime, providerDisplayName } from '../core/format'
+import { providerDisplayName } from '../core/format'
 import { t } from '../core/i18n'
 import { serverIdentity } from '../core/servers'
 import { store, useStore } from '../core/store'
@@ -39,7 +39,6 @@ import {
   TonalChip,
   TonalIconButton,
 } from '../ui/components'
-import { ProviderAvatar } from '../ui/icons'
 import { ConfirmSheet } from './models/shared'
 import { AppModal } from './models/shared'
 import { RoutingErrorsPanel } from './RoutingErrorsPanel'

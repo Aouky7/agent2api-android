@@ -1,5 +1,5 @@
 import { apiCall } from './client'
-import { fetchAssistantConfig, fetchLogs, fetchRequests } from './api-extras'
+import { fetchAssistantConfig, fetchRequests } from './api-extras'
 import { fetchAccount, fetchAccounts, fetchManageModels, fetchStatsSummary, type StatsRange } from './api'
 
 type ToolArgs = Record<string, unknown>

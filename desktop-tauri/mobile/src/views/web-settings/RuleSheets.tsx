@@ -4,7 +4,6 @@ import {
   clientConfigError,
   fetchClientIdentification,
   fetchPromptRules,
-  isPromptModelField,
   promptBasicError,
   promptConfigPayload,
   promptModeHint,

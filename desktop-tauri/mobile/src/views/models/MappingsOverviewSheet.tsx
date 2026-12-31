@@ -6,14 +6,12 @@ import {
   saveCustomProviderModels,
   saveModelMapping,
   type CustomProviderRecord,
-  type ManageMapping,
-  type ManageModel,
   type ManageView,
 } from '../../core/api'
 import { providerDisplayName } from '../../core/format'
 import { t } from '../../core/i18n'
 import { store } from '../../core/store'
-import { BottomSheet, CommonCard, CommonSwitch, EmptyBlock, SearchField, SectionHeader, SegmentedControl } from '../../ui/components'
+import { BottomSheet, CommonCard, CommonSwitch, EmptyBlock, SearchField, SegmentedControl } from '../../ui/components'
 import { GlyphIcon } from '../../ui/icons'
 import type { PickerOption } from '../../ui/pickers'
 import { applyCustomBindingPatch, buildCustomView, draftOfCustom, exactId, isCustomProviderId, sameId } from './model-domain'

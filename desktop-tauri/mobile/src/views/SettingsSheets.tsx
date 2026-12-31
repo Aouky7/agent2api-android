@@ -13,7 +13,6 @@ import {
   saveCompatSwitch,
   saveDebugMode,
   type DebugModeLevel,
-  savePrivacyQuickSettings,
   saveRetrySettings,
   saveTimeoutSettings,
   type ForwardingBundle,

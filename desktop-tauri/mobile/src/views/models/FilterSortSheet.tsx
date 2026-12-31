@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { t } from '../../core/i18n'
 import { ConnectedButtonGroup, SectionHeader } from '../../ui/components'
 import { GlyphIcon } from '../../ui/icons'

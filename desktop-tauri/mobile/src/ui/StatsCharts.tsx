@@ -348,7 +348,6 @@ export function CacheTrendChart({
     }
   }
 
-  const primaryColor = primary === 'rate' ? CHART_RATE : primary === 'tokens' ? CHART_TOKENS : CHART_SPEED
   const selected = selectedIndex !== null && selectedIndex >= 0 && selectedIndex < rows.length ? selectedIndex : null
 
   return (

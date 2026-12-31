@@ -1,4 +1,4 @@
-import { apiCall } from './client'
+import { apiCall, ApiError } from './client'
 import { t } from './i18n'
 import { serverIdentity } from './servers'
 import {
@@ -134,6 +134,8 @@ export async function claimPlan(
   } catch (error) {
     requireCurrent()
     if (['AbortError', 'CaptchaCancelledError'].includes((error as Error)?.name)) throw error
+    // 后端在调用上游领取前返回的明确 4xx（参数/归属/权限校验）直接透传原始原因，不误报为「结果未确认」
+    if (error instanceof ApiError && error.status >= 400 && error.status < 500) throw error
     throw new Error(
       submitted
         ? t('领取提交结果未确认，请查看签到记录，勿重复领取')

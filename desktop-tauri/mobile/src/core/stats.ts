@@ -1,5 +1,4 @@
 import type {
-  StatsDay,
   StatsDimension,
   StatsHeatmapDay,
   StatsHeatmapMonth,

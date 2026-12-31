@@ -25,7 +25,6 @@ import {
 import { store, useStore } from '../core/store'
 import { AccountProxyForm, proxySummaryText } from './AccountProxyEditor'
 import { BottomSheet, CommonCard, CommonSwitch, ListGroup, ListItem, SegmentedControl } from '../ui/components'
-import { PickerSheet, PickerTrigger, type PickerOption } from '../ui/pickers'
 import { GlyphIcon, ProviderAvatar } from '../ui/icons'
 import { usageTaskPending } from '../../../ui-shared/usage-query-task'
 import { accountTitle, isAccountBalancePaused, isAccountRateLimited } from './AccountsView'

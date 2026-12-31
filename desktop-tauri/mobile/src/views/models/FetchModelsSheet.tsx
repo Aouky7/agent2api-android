@@ -234,7 +234,6 @@ function CustomFetchBody({
     return localModels.filter(m => !upSet.has(m.id.toLowerCase()))
   }, [upstream, localModels])
 
-  const staleIds = useMemo(() => new Set(staleLocal.map(m => m.id.toLowerCase())), [staleLocal])
 
   type RowItem =
     | { kind: 'unadded'; id: string }

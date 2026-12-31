@@ -9,7 +9,6 @@ import {
   bindingsOf,
   CUSTOM_MODEL_PROTOCOLS,
   isCustomProviderId,
-  isNonChatModel,
   modelRowId,
   reasoningCandidates,
   sameId,
