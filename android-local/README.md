@@ -183,7 +183,7 @@ MainActivity（官方 dex）
 
 ```bash
 cd android-local
-RELEASE_TAG=v3.8.0-android.7 ./build-apk.sh
+RELEASE_TAG=v3.8.0-android.9 ./build-apk.sh
 # 产物：android-local/build/Agent2API-LocalGateway-3.7.9-android.26-arm64.apk (+ .sha256)
 ```
 
@@ -566,3 +566,10 @@ App「模型」页从简单列表整体重做，与 Web「模型管理」功能�
 - `clearRequests` 补带 `all=1` 参数满足服务端护栏，清空按钮加二次确认（关闭 #7）。
 - `vite.config.ts` 支持 `APP_VERSION_OVERRIDE`，`build-apk.sh` 注入 `APK_VERSION`（`RELEASE_TAG` 去 v），使前端 `APP_VERSION` 与 APK `versionName` 一致（关闭 #6）。
 - **版本**：`versionName = 3.8.0-android.7`，`versionCode = 308007`；无 Rust 改动。
+
+
+## 全面审计修复与 versionCode 规则升级（v3.8.0-android.9 起）
+
+- **versionCode 新公式**：`releaseTagToCode`（`updater.ts`）、`build_apk.py`、`android-apk.yml` 三处统一改为 `base*1000 + N`（支持构建号 0–999 严格单调递增，新版本 versionCode 大于旧 `base*10` 序列包，可直接覆盖升级）。
+- **本批修复**：OAuth 外部登录成功判定、noAuthReplay 自刷新代次与 refresh 抖动保留、API Key 先验证后保存、助手配置/计价/能力/保留/转发防覆盖、隐藏 Tab 返回层与 page-cache 时序、对话工具 run 状态机与合法 JSON 截断、映射互斥与路由草稿保护、账号防抖与草稿隔离、原生后台落盘与 64MB 预检、Tab 级可恢复 ErrorBoundary、开启 `noUnusedLocals` / `noFallthroughCasesInSwitch`。
+- **版本**：`versionName = 3.8.0-android.9`，`versionCode = 30800009`（内部测试 .8 未发公开包，合并至此版发布）。
