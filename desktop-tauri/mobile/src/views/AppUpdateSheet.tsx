@@ -29,6 +29,7 @@ import {
   SectionHeader,
   TonalChip,
 } from '../ui/components'
+import { SupportAuthorSheet } from './SupportAuthorSheet'
 import { GlyphIcon } from '../ui/icons'
 import { PickerSheet, PickerTrigger, type PickerOption } from '../ui/pickers'
 
@@ -43,6 +44,7 @@ function formatEta(seconds: number | null): string {
 
 /** 「设置 → 应用更新」：版本信息、检查更新、下载与覆盖安装。 */
 export function AppUpdateSheet({ onClose }: { onClose: () => void }) {
+  const [supportOpen, setSupportOpen] = useState(false)
   const { mobileUpdate, server } = useStore()
   const platform = nativePlatform()
   const selfUpdate = canSelfUpdate()
@@ -547,7 +549,11 @@ export function AppUpdateSheet({ onClose }: { onClose: () => void }) {
         本地网关版读取本仓库 GitHub Release 检查更新；安装包在 App 内下载并交给系统覆盖安装，数据保留。
         首次安装此版本需手动装一次，之后即可在 App 内更新。
       </div>
+        <button type='button' className='fc-btn is-tonal is-pill' style={{ width: '100%', marginTop: 12 }} onClick={() => setSupportOpen(true)}>
+          支持作者（微信 / 支付宝自愿赞赏）
+        </button>
       </BottomSheet>
+      {supportOpen ? <SupportAuthorSheet onClose={() => setSupportOpen(false)} /> : null}
 
       <PickerSheet
         open={channelPickerOpen}
