@@ -543,20 +543,23 @@ export function AppUpdateSheet({ onClose }: { onClose: () => void }) {
 }
 
 
-/** 「更新日志」板块：列出本仓库最近几个 Release 的更新说明。 */
+/** 「更新日志」板块：仅展示当前安装版本对应的 Release 更新说明。 */
 function ReleaseNotesSection() {
-  const [items, setItems] = useState<ReleaseNoteItem[] | null>(null)
+  const [currentItem, setCurrentItem] = useState<ReleaseNoteItem | null | undefined>(undefined)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [reloadTick, setReloadTick] = useState(0)
+  const currentVersion = APP_VERSION.replace(/^v/i, '')
 
   useEffect(() => {
     let cancelled = false
     setLoading(true)
     setError('')
-    fetchReleaseNotes(8)
+    fetchReleaseNotes(30)
       .then(list => {
-        if (!cancelled) setItems(list)
+        if (cancelled) return
+        const matched = list.find(item => item.tag.replace(/^v/i, '') === currentVersion) ?? null
+        setCurrentItem(matched)
       })
       .catch(err => {
         if (!cancelled) setError(err instanceof Error ? err.message : String(err))
@@ -565,14 +568,14 @@ function ReleaseNotesSection() {
         if (!cancelled) setLoading(false)
       })
     return () => { cancelled = true }
-  }, [reloadTick])
+  }, [reloadTick, currentVersion])
 
   return (
     <>
       <SectionHeader title='更新日志' />
       <CommonCard>
         {loading ? (
-          <div style={{ fontSize: 12.5, color: 'var(--fc-text-tertiary)' }}>正在加载更新日志…</div>
+          <div style={{ fontSize: 12.5, color: 'var(--fc-text-tertiary)' }}>正在加载当前版本更新日志…</div>
         ) : error ? (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
             <span style={{ fontSize: 12, color: 'var(--fc-danger)' }}>{error}</span>
@@ -584,48 +587,37 @@ function ReleaseNotesSection() {
               重试
             </button>
           </div>
-        ) : !items || items.length === 0 ? (
-          <div style={{ fontSize: 12.5, color: 'var(--fc-text-tertiary)' }}>暂无更新日志</div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column' }}>
-            {items.map((item, index) => (
-              <div
-                key={item.tag}
-                style={{
-                  paddingTop: index === 0 ? 0 : 14,
-                  marginTop: index === 0 ? 0 : 14,
-                  borderTop: index === 0 ? 'none' : '1px solid var(--fc-line)',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flexWrap: 'wrap' }}>
-                    <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--fc-text)' }}>{item.tag}</span>
-                    <button
-                      type='button'
-                      className='fc-btn is-tonal is-sm is-pill'
-                      onClick={() => void openExternalUrl(item.htmlUrl)}
-                    >
-                      完整说明
-                    </button>
-                  </div>
-                  {item.date ? (
-                    <span style={{ fontSize: 11.5, color: 'var(--fc-text-tertiary)' }}>{item.date}</span>
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--fc-text)' }}>v{currentVersion}</span>
+              {currentItem ? (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  {currentItem.date ? (
+                    <span style={{ fontSize: 11.5, color: 'var(--fc-text-tertiary)' }}>{currentItem.date}</span>
                   ) : null}
+                  <button
+                    type='button'
+                    className='fc-btn is-tonal is-sm is-pill'
+                    onClick={() => void openExternalUrl(currentItem.htmlUrl)}
+                  >
+                    完整说明
+                  </button>
                 </div>
-                <div
-                  style={{
-                    marginTop: 8,
-                    fontSize: 12.5,
-                    lineHeight: 1.65,
-                    color: 'var(--fc-text-secondary)',
-                    whiteSpace: 'pre-wrap',
-                    wordBreak: 'break-word',
-                  }}
-                >
-                  {item.body || '本次发布未附更新说明'}
-                </div>
-              </div>
-            ))}
+              ) : null}
+            </div>
+            <div
+              style={{
+                marginTop: 8,
+                fontSize: 12.5,
+                lineHeight: 1.65,
+                color: 'var(--fc-text-secondary)',
+                whiteSpace: 'pre-wrap',
+                wordBreak: 'break-word',
+              }}
+            >
+              {currentItem ? (currentItem.body || '本次发布未附更新说明') : '当前版本为本地构建包，未单独发布对应 Release 说明'}
+            </div>
           </div>
         )}
       </CommonCard>
