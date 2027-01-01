@@ -677,3 +677,53 @@ export async function installDownloadedApk(): Promise<'needs_permission' | 'laun
   await api.install()
   return 'launched'
 }
+
+
+export type ReleaseNoteItem = {
+  tag: string
+  title: string
+  date: string
+  body: string
+  htmlUrl: string
+}
+
+let releaseNotesCache: { at: number; items: ReleaseNoteItem[] } | null = null
+const RELEASE_NOTES_TTL_MS = 10 * 60 * 1000
+
+/** 拉取本仓库已发布的 Release 更新日志（10 分钟内存缓存，避免重复打开打满 GitHub 限额）。 */
+export async function fetchReleaseNotes(limit = 8): Promise<ReleaseNoteItem[]> {
+  if (releaseNotesCache && Date.now() - releaseNotesCache.at < RELEASE_NOTES_TTL_MS) {
+    return releaseNotesCache.items
+  }
+  const controller = new AbortController()
+  const timer = window.setTimeout(() => controller.abort(), LOCAL_RELEASE_TIMEOUT_MS)
+  try {
+    const res = await fetch(`https://api.github.com/repos/${LOCAL_REPO}/releases?per_page=20`, {
+      headers: { Accept: 'application/vnd.github+json' },
+      signal: controller.signal,
+    })
+    if (!res.ok) throw new Error(`GitHub 返回 HTTP ${res.status}`)
+    const raw = await res.json()
+    if (!Array.isArray(raw)) throw new Error('更新日志数据格式异常')
+    const items: ReleaseNoteItem[] = raw
+      .filter(r => r && typeof r === 'object' && !r.draft && typeof r.tag_name === 'string')
+      .slice(0, Math.max(1, limit))
+      .map(r => {
+        const tag = String(r.tag_name)
+        const body = String(r.body || '').trim()
+        return {
+          tag,
+          title: typeof r.name === 'string' && r.name.trim() ? r.name.trim() : tag,
+          date: String(r.published_at || '').slice(0, 10),
+          body: body.slice(0, 6000),
+          htmlUrl: typeof r.html_url === 'string' && r.html_url.startsWith('https://github.com/')
+            ? r.html_url
+            : `${LOCAL_RELEASE_PAGE}/tag/${encodeURIComponent(tag)}`,
+        }
+      })
+    releaseNotesCache = { at: Date.now(), items }
+    return items
+  } finally {
+    window.clearTimeout(timer)
+  }
+}

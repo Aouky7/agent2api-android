@@ -5,6 +5,8 @@ import { nativePlatform, openExternalUrl, serverIdentity } from '../core/servers
 import { store, useStore } from '../core/store'
 import {
   APP_VERSION,
+  fetchReleaseNotes,
+  type ReleaseNoteItem,
   PUBLIC_UPDATE_MIRRORS,
   cancelApkDownload,
   canSelfUpdate,
@@ -29,7 +31,6 @@ import {
   SectionHeader,
   TonalChip,
 } from '../ui/components'
-import { SupportAuthorSheet } from './SupportAuthorSheet'
 import { GlyphIcon } from '../ui/icons'
 import { PickerSheet, PickerTrigger, type PickerOption } from '../ui/pickers'
 
@@ -44,7 +45,6 @@ function formatEta(seconds: number | null): string {
 
 /** 「设置 → 应用更新」：版本信息、检查更新、下载与覆盖安装。 */
 export function AppUpdateSheet({ onClose }: { onClose: () => void }) {
-  const [supportOpen, setSupportOpen] = useState(false)
   const { mobileUpdate, server } = useStore()
   const platform = nativePlatform()
   const selfUpdate = canSelfUpdate()
@@ -465,6 +465,8 @@ export function AppUpdateSheet({ onClose }: { onClose: () => void }) {
         ) : null}
       </CommonCard>
 
+      <ReleaseNotesSection />
+
       <SectionHeader title='下载设置' />
       <ListGroup>
         <ListItem
@@ -526,34 +528,7 @@ export function AppUpdateSheet({ onClose }: { onClose: () => void }) {
         ) : null}
       </ListGroup>
 
-      <div
-        style={{
-          padding: '0 4px',
-          fontSize: 12.5,
-          lineHeight: 1.6,
-          color: 'var(--fc-text-tertiary)',
-        }}
-      >
-        镜像只用于下载安装包，检查版本仍直连 GitHub；下载完成会校验 SHA-256，镜像无法替换安装包。
-        自定义镜像按「前缀 + 原始 GitHub 链接」拼接，例如 https://镜像/https://github.com/...。
-        公共镜像由第三方维护，时好时坏，失败会自动换下一条并回退直连。
-      </div>
-      <div
-        style={{
-          padding: '0 4px',
-          fontSize: 12.5,
-          lineHeight: 1.6,
-          color: 'var(--fc-text-tertiary)',
-        }}
-      >
-        本地网关版读取本仓库 GitHub Release 检查更新；安装包在 App 内下载并交给系统覆盖安装，数据保留。
-        首次安装此版本需手动装一次，之后即可在 App 内更新。
-      </div>
-        <button type='button' className='fc-btn is-tonal is-pill' style={{ width: '100%', marginTop: 12 }} onClick={() => setSupportOpen(true)}>
-          支持作者（微信 / 支付宝自愿赞赏）
-        </button>
       </BottomSheet>
-      {supportOpen ? <SupportAuthorSheet onClose={() => setSupportOpen(false)} /> : null}
 
       <PickerSheet
         open={channelPickerOpen}
@@ -563,6 +538,97 @@ export function AppUpdateSheet({ onClose }: { onClose: () => void }) {
         onSelect={next => selectChannel(next)}
         onClose={() => setChannelPickerOpen(false)}
       />
+    </>
+  )
+}
+
+
+/** 「更新日志」板块：列出本仓库最近几个 Release 的更新说明。 */
+function ReleaseNotesSection() {
+  const [items, setItems] = useState<ReleaseNoteItem[] | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [reloadTick, setReloadTick] = useState(0)
+
+  useEffect(() => {
+    let cancelled = false
+    setLoading(true)
+    setError('')
+    fetchReleaseNotes(8)
+      .then(list => {
+        if (!cancelled) setItems(list)
+      })
+      .catch(err => {
+        if (!cancelled) setError(err instanceof Error ? err.message : String(err))
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => { cancelled = true }
+  }, [reloadTick])
+
+  return (
+    <>
+      <SectionHeader title='更新日志' />
+      <CommonCard>
+        {loading ? (
+          <div style={{ fontSize: 12.5, color: 'var(--fc-text-tertiary)' }}>正在加载更新日志…</div>
+        ) : error ? (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <span style={{ fontSize: 12, color: 'var(--fc-danger)' }}>{error}</span>
+            <button
+              type='button'
+              className='fc-btn is-tonal is-sm is-pill'
+              onClick={() => setReloadTick(n => n + 1)}
+            >
+              重试
+            </button>
+          </div>
+        ) : !items || items.length === 0 ? (
+          <div style={{ fontSize: 12.5, color: 'var(--fc-text-tertiary)' }}>暂无更新日志</div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column' }}>
+            {items.map((item, index) => (
+              <div
+                key={item.tag}
+                style={{
+                  paddingTop: index === 0 ? 0 : 14,
+                  marginTop: index === 0 ? 0 : 14,
+                  borderTop: index === 0 ? 'none' : '1px solid var(--fc-line)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--fc-text)' }}>{item.tag}</span>
+                    <button
+                      type='button'
+                      className='fc-btn is-tonal is-sm is-pill'
+                      onClick={() => void openExternalUrl(item.htmlUrl)}
+                    >
+                      完整说明
+                    </button>
+                  </div>
+                  {item.date ? (
+                    <span style={{ fontSize: 11.5, color: 'var(--fc-text-tertiary)' }}>{item.date}</span>
+                  ) : null}
+                </div>
+                <div
+                  style={{
+                    marginTop: 8,
+                    fontSize: 12.5,
+                    lineHeight: 1.65,
+                    color: 'var(--fc-text-secondary)',
+                    whiteSpace: 'pre-wrap',
+                    wordBreak: 'break-word',
+                  }}
+                >
+                  {item.body || '本次发布未附更新说明'}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </CommonCard>
     </>
   )
 }
